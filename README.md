@@ -52,3 +52,7 @@ Run migration 008 once on top of 007. Existing restaurants default to pickup wit
 - The public home keeps its branding and links to /r/{slug}/order. GET /api/store/{slug} returns orderable dishes and pricing. POST /api/store/{slug}/orders accepts the cart, an expected total in paise, fulfillment details and a random 32-byte hex token. The server checks prices, tax and stock atomically. Retry with the same token for the same order. POST /api/store/{slug}/track uses that token. Keep it private. The last order token and cart are stored per restaurant in the browser, without customer contact details.
 - Kitchen sees active tickets without addresses or phone numbers. Admin → Online orders can cancel before preparation, dispatch a delivery or confirm receipt of payment. The online queue includes active orders and recent orders from the past day. Daily reports include completed online collections. Online orders never allocate a dining table.
 - The website and ordering tab use the uploaded logo. Staff workspaces have role icons. The domain favicon provides a fallback for raw API URLs.
+
+### Table websites (4.9)
+
+In Admin → Tables, use Open table website or Print QR. Existing printed links at `/r/{slug}?table={token}` open the branded dine-in website with the table already selected. The first order locks the table to the ordering device. The Website panel controls the shared branding. Pausing online pickup and delivery leaves dine-in available. No new migration is needed on 4.8.

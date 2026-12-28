@@ -1,3 +1,4 @@
+import {websiteProfile} from "./website.js";
 const admin=a=>["OWNER","ADMIN"].includes(a.role),pos=a=>["OWNER","ADMIN","POS"].includes(a.role),wait=a=>["OWNER","ADMIN","WAITER","POS"].includes(a.role);
 const integer=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
 const str=(x,max)=>typeof x==="string"?x.trim().slice(0,max):"";
@@ -7,8 +8,10 @@ const orderList=(sql,sid)=>sql`SELECT o.id,o.parent_id,o.session_id,o.source,o.s
 const guestCookie=(table,t)=>"__Host-tf_guest_"+table+"="+t+"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=2592000";
 export async function guestOperations({sql,r,p,m,json,fail,readBody,limit,uuid,digest,randomToken,env,ctx,publish}){
 const match=p.match(/^\/api\/guest\/([a-f0-9]{64})(?:\/(order|cancel|call|offer|reset))?$/);if(!match)fail(404,"Table not found");const [,qr,action]=match;
-const [d]=await sql`SELECT q.restaurant_id,q.table_id,r.name,r.logo_id,r.state,r.trial_until,r.paid_until,r.tax_bps FROM tf.qr_directory q JOIN tf.restaurants r ON r.id=q.restaurant_id WHERE q.token=${qr}`;
-if(!d)fail(404,"Table not found");if(d.state==="SUSPENDED"||(d.state==="TRIAL"&&new Date(d.trial_until)<=new Date())||(d.state==="ACTIVE"&&d.paid_until&&new Date(d.paid_until)<=new Date()))fail(403,"Restaurant unavailable");
+const [d]=await sql`SELECT q.restaurant_id,q.table_id,r.name,r.slug,r.website,r.cover_id,r.logo_id,r.state,r.trial_until,r.paid_until,r.tax_bps FROM tf.qr_directory q JOIN tf.restaurants r ON r.id=q.restaurant_id WHERE q.token=${qr}`;
+const slug=new URL(r.url).searchParams.get("slug");
+if(!d||(slug!==null&&slug!==d.slug))fail(404,"Table not found");
+if(d.state==="SUSPENDED"||(d.state==="TRIAL"&&new Date(d.trial_until)<=new Date())||(d.state==="ACTIVE"&&d.paid_until&&new Date(d.paid_until)<=new Date()))fail(403,"Restaurant unavailable");
 const tx=async query=>(await sql.transaction([sql`SELECT set_config('tf.tenant',${d.restaurant_id},true)`,query]))[1];
 const cookies=(r.headers.get("Cookie")||"").split(/;\s*/);
 const readToken=name=>cookies.find(c=>c.startsWith(name+"="))?.slice(name.length+1);
@@ -29,7 +32,7 @@ if(m==="GET"&&!action){
  const [orders,bill,[offer]]=table.id?await Promise.all([tx(orderList(sql,table.id)),receipt(sql,tx,table.id),
   tx(sql`SELECT name,code,bps,min_paise FROM tf.selections WHERE session_id=${table.id}`)]):[[],null,[]];
  const menu=!table.id||table.status==="OPEN"&&!bill?dishes:[];
- return json({restaurant:d.name,restaurant_id:d.restaurant_id,logo_id:d.logo_id,table:table.label,status:table.status||"NEW",tax_bps:d.tax_bps,orders,menu,offers,offer:offer||null,bill},200,newToken?{"Set-Cookie":guestCookie(d.table_id,token)}:{});
+ return json({restaurant:d.name,restaurant_id:d.restaurant_id,slug:d.slug,website:websiteProfile(d.website||{},fail),cover_id:d.cover_id,logo_id:d.logo_id,table:table.label,status:table.status||"NEW",tax_bps:d.tax_bps,orders,menu,offers,offer:offer||null,bill},200,newToken?{"Set-Cookie":guestCookie(d.table_id,token)}:{});
 }
 const [table]=await tx(sessionQuery);
 if(!table)fail(404,"Table not found");

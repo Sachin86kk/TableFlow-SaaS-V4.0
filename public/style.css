@@ -333,3 +333,33 @@ body .stepper.filled button,body .item .stepper.filled button{color:white;min-wi
  .basket .item>span:first-child{flex-basis:92px}
  .site .cover .order-link,.cover .order-link+button{font-size:14px;padding:12px 14px;margin:5px 4px 5px 0}
 }
+
+/* Table QR shares the restaurant website and keeps checkout on the same page. */
+.dine-site{--pine:var(--tone);overflow-wrap:anywhere}
+.dine-site .site-header{padding:15px 6%;gap:12px}
+.dine-site .site-logo{min-width:0;font-size:clamp(18px,2vw,26px)}
+.dine-site .site-logo :is(img,svg),.table-label svg{flex:none}
+.table-label{display:inline-flex;align-items:center;gap:7px;max-width:46%;padding:9px 14px;border-radius:24px;background:var(--tone);color:white;font-size:14px}
+.dine-site .cover{min-height:260px;padding:36px 6%}
+.dine-site .cover h1{font-size:clamp(36px,5vw,72px);margin:12px 0}
+.dine-site .cover p{font-size:16px;margin:10px 0 16px}
+.dine-site .cover .order-link{padding:12px 18px;font-weight:650}
+.dine-content{width:min(88%,1240px);margin:24px auto}
+.dine-content :is(section,#checkout){scroll-margin-top:16px}
+.dine-content #checkout{margin-top:20px}
+.dine-content #table-menu{background:transparent;border:none;padding:0;box-shadow:none}
+.dine-content #table-menu>h2{font:540 clamp(28px,3vw,40px)/1.15 Fraunces,Georgia,serif}
+.dine-content .food[hidden]{display:none}
+@media(max-width:850px){
+ .dine-site{padding-bottom:90px}
+ .dine-site .cover{min-height:220px;padding:24px 5%}
+ .dine-site .cover>div{max-width:100%}
+ .dine-site .cover:before{width:100%;background:linear-gradient(90deg,var(--tone),#10141270)}
+ .dine-site .cover p{font-size:15px}
+ .dine-content{width:90%}
+ .table-label{font-size:13px;padding:9px 11px}
+}
+dialog.table-qr{text-align:center;overflow-wrap:anywhere}
+.table-qr canvas{display:block;width:min(100%,260px);height:auto;margin:auto}
+.table-qr h3{margin:14px 0 0}
+@media print{.table-qr button{display:none}}

@@ -219,24 +219,44 @@ async function scanTable(){
     watch();
   }catch{stop();msg.textContent="Open your phone’s camera and scan the QR code on your table to order."}
 }
-function publicSite(r){
+function publicSite(r,dining=null){
   const w=r.website||{},base="/r/"+slug;
   document.body.dataset.view="site";app.replaceChildren();
   const site=el("div");site.className="site";site.dataset.palette=w.theme||"Forest";
   const header=el("div",undefined,site);header.className="site-header";
-  const logo=linkTo(header,r.name,base,"Utensils");logo.className="site-logo";
+  if(dining){site.classList.add("dine-site");site.id="table-site"}
+  const logo=linkTo(header,r.name,dining?"#table-site":base,"Utensils");logo.className="site-logo";
   if(r.logo_id){logo.querySelector("svg").remove();logo.prepend(imageAt(logo,r.id,r.logo_id,"store-logo"))}
-  const nav=el("nav",undefined,header);
-  linkTo(nav,"Visit us","#visit");
-  linkTo(nav,"Team sign in",base+"/team","LockKeyhole");
+  if(dining){
+    const badge=el("strong",undefined,header);badge.className="table-label";
+    icon("Table2",badge,18);badge.append(dining.table);
+  }else{
+    const nav=el("nav",undefined,header);
+    linkTo(nav,"Visit us","#visit");
+    linkTo(nav,"Team sign in",base+"/team","LockKeyhole");
+  }
   const cover=el("div",undefined,site);cover.className="cover";
   const photo=el("img",undefined,cover);photo.alt="";photo.fetchPriority="high";photo.src=r.cover_id?photoUrl(r.id,r.cover_id):w.cover==="Kitchen"?"/kitchen.webp":"/dining.webp";
   const text=el("div",undefined,cover);
-  el("small","WELCOME TO",text);el("h1",r.name,text);
-  el("p",w.tagline||"Take a seat. Order from your table and follow every dish from kitchen to table.",text);
-  if(w.ordering!=="Paused")linkTo(text,"Order online",base+"/order","ReceiptText").className="order-link";
-  const scan=btn("Scan table QR",scanTable,text);scan.prepend(icon("ScanLine",scan,21));
-  if(w.phone)linkTo(text,"Call us","tel:"+w.phone.replace(/[^+0-9]/g,""),"Phone");
+  el("small",dining?"DINE IN · "+dining.table:"WELCOME TO",text);el("h1",r.name,text);
+  let content;
+  if(dining){
+    const ended=["CLOSED","CANCELLED"].includes(dining.status);
+    el("p",w.tagline||"Welcome! Choose your dishes and we’ll bring them to your table.",text);
+    if(dining.bill)linkTo(text,ended?"View receipt":"View bill","#table-bill","ReceiptText").className="order-link";
+    else if(!ended){
+      linkTo(text,"View menu","#table-menu","Utensils").className="order-link";
+      if(dining.orders.length)linkTo(text,"My orders","#table-orders","ReceiptText");
+    }
+    content=el("div",undefined,site);content.className="dine-content";
+    if(dining.status==="OPEN")el("p","This table is locked to your device.",content).className="pill";
+    if(dining.status==="CANCELLED")el("h2","Dining session cancelled",content);
+  }else{
+    el("p",w.tagline||"Take a seat. Order from your table and follow every dish from kitchen to table.",text);
+    if(w.ordering!=="Paused")linkTo(text,"Order online",base+"/order","ReceiptText").className="order-link";
+    const scan=btn("Scan table QR",scanTable,text);scan.prepend(icon("ScanLine",scan,21));
+    if(w.phone)linkTo(text,"Call us","tel:"+w.phone.replace(/[^+0-9]/g,""),"Phone");
+  }
   const visit=el("div",undefined,site);visit.id="visit";
   if(w.about){el("h2","Our story",visit);el("p",w.about,visit)}
   const details=el("div",undefined,visit);details.className="visit-grid";
@@ -246,12 +266,16 @@ function publicSite(r){
   if(w.address)linkTo(info("MapPin","Find us",w.address),"Get directions","https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(r.name+" "+w.address),"ArrowUpRight");
   if(w.hours)info("Clock","Opening hours",w.hours);
   if(w.phone)linkTo(info("Phone","Contact us","Call the restaurant directly."),w.phone,"tel:"+w.phone.replace(/[^+0-9]/g,""));
-  if(!details.children.length){
+  if(!details.children.length&&dining){
+    details.remove();if(!w.about)visit.remove();
+  }else if(!details.children.length){
     info("QrCode","Scan at your table","Use the QR on your table to open the menu.");
     info("CookingPot","Order together","Add dishes for everyone from the same phone.");
     info("ConciergeBell","Table service","Follow your order, call a waiter or request the bill.");
   }
-  const footer=el("div",undefined,site);footer.className="site-footer";el("strong",r.name,footer);linkTo(footer,"Team sign in",base+"/team","LockKeyhole");
+  const footer=el("div",undefined,site);footer.className="site-footer";el("strong",r.name,footer);
+  if(dining){linkTo(footer,"Back to top","#table-site");return content}
+  linkTo(footer,"Team sign in",base+"/team","LockKeyhole");
 }
 async function editSite(body){
   const w=await api("/website"),s=section(body,"Your restaurant website");
@@ -273,7 +297,7 @@ let socket=null;let current=null,tab="",generation=0,timer=null,cart=new Map(),o
 function el(tag,text,parent=app){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;parent.append(e);return e}
 function btn(text,fn,parent=app){const b=el("button",text,parent);if(/^(Add |Create |Register |New )/.test(text))b.prepend(icon("Plus",b,17));b.type="button";b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){notice(e.message)}finally{b.disabled=false}};return b}
 function notice(text){let n=document.querySelector("#notice");if(!n){n=el("div","",document.body);n.id="notice";n.setAttribute("role","status")}n.textContent=text;clearTimeout(n._t);n._t=setTimeout(()=>n.remove(),4500)}
-async function api(path,body,method){const r=await fetch("/api"+path,{method:method||(body===undefined?"GET":"POST"),headers:{"Content-Type":"application/json","X-TableFlow-Portal":location.pathname.replace(/\/$/,"")||"/"},cache:"no-store",...(body===undefined?{}:{body:JSON.stringify(body)})});let j;try{j=await r.json()}catch{const e=Error("API returned an unexpected response. Check the deployed Worker version.");e.status=r.status;throw e}if(!r.ok){if(qr&&path.endsWith("/order")&&(r.status===423||j.error==="Table already booked"))locked();const e=Error(j.error||"Request failed");e.status=r.status;throw e}return j}
+async function api(path,body,method){const r=await fetch("/api"+path,{method:method||(body===undefined?"GET":"POST"),headers:{"Content-Type":"application/json","X-TableFlow-Portal":location.pathname.replace(/\/$/,"")||"/"},cache:"no-store",...(body===undefined?{}:{body:JSON.stringify(body)})});let j;try{j=await r.json()}catch{const e=Error("API returned an unexpected response. Check the deployed Worker version.");e.status=r.status;throw e}if(!r.ok){if(qr&&path.split("?")[0].endsWith("/order")&&(r.status===423||j.error==="Table already booked"))locked();const e=Error(j.error||"Request failed");e.status=r.status;throw e}return j}
 function form(parent,fields,action,label){const f=el("form",undefined,parent);for(const field of fields){const [name,title,type,value="",opts=[],optional=false]=field;const l=el("label",title,f),x=el(type==="select"?"select":"input",undefined,l);x.name=name;x.required=!optional;if(type==="select"){for(const v of opts){const o=el("option",typeof v==="string"?v:v.label,x);o.value=typeof v==="string"?v:v.value}}else{x.type=type;if(type==="number")x.step="any";if(type==="password"){x.minLength=12;x.maxLength=128;x.autocomplete=label==="Sign in"?"current-password":"new-password"}}x.value=value}const b=el("button",label,f);b.type="submit";if(/^(Add |Create )/.test(label))b.prepend(icon("Plus",b,17));const err=el("p","",f);err.className="error";f.onsubmit=async e=>{e.preventDefault();if(b.disabled)return;b.disabled=true;err.textContent="";try{await action(Object.fromEntries(new FormData(f)))}catch(e){err.textContent=e.message}finally{b.disabled=false}};if(label!=="Sign in"&&(f.elements.otp||f.elements.actorOtp))digitBoxes(f);return f}
 function section(parent,title){const s=el("section",undefined,parent);el("h2",title,s);return s}
 function line(parent,label,value){const r=el("div",undefined,parent);r.className="item";el("span",label,r);el("strong",value,r);return r}
@@ -393,7 +417,7 @@ if(!tables.length)el("p","No tables yet.",room);
 for(const t of tables){
  const x=section(room,t.label);
  const status=el("span",undefined,x);status.className="pill "+(t.session_id?"preparing":"ready");
- icon(t.session_id?"LockKeyhole":"Table2",status,14);status.append(t.session_id?"Locked":"Available");if(tab==="Tables"&&isAdmin()){const url=new URL("/r/"+current.slug,location.origin);url.searchParams.set("table",t.qr_token);const a=el("a","Open customer menu",x);a.href=url.href;a.target="_blank";a.rel="noopener noreferrer";btn("Print QR",()=>printQR(t.label,url.href),x)}if(t.session_id){line(x,"Dining subtotal",money(t.subtotal));if(isPos())btn(t.invoice_id?"View bill / collect":"Generate bill",()=>billDialog(t),x);if(isWait()&&!t.invoice_id)btn("Add sub-order",()=>suborder(t),x)}}if(tab==="Tables"&&isAdmin()){
+ icon(t.session_id?"LockKeyhole":"Table2",status,14);status.append(t.session_id?"Locked":"Available");if(tab==="Tables"&&isAdmin()){const url=new URL("/r/"+current.slug,location.origin);url.searchParams.set("table",t.qr_token);const a=el("a","Open table website",x);a.href=url.href;a.target="_blank";a.rel="noopener noreferrer";btn("Print QR",()=>printQR(t.label,url.href),x)}if(t.session_id){line(x,"Dining subtotal",money(t.subtotal));if(isPos())btn(t.invoice_id?"View bill / collect":"Generate bill",()=>billDialog(t),x);if(isWait()&&!t.invoice_id)btn("Add sub-order",()=>suborder(t),x)}}if(tab==="Tables"&&isAdmin()){
  const add=btn("Add table",()=>{
    const d=dialog("Add table");
    form(d,[["label","Table label","text"]],async b=>{await api("/tables",b);d.close();await refresh()},"Create table");
@@ -413,24 +437,42 @@ if(tab==="Reports"){const s=section(body,"Daily sales report");const day=new Int
 function portalLinks(r){const d=dialog(r.name+" · Website and portals");for(const [label,suffix] of [["Restaurant website",""],["Online ordering","/order"],["Team access","/team"],["Admin","/admin"],["Kitchen","/kitchen"],["Waiter","/waiter"]]){const url=location.origin+"/r/"+r.slug+suffix,x=section(d,label),link=el("a",url,x);link.href=url;link.target="_blank";link.rel="noopener noreferrer";btn("Copy link",async()=>{await navigator.clipboard.writeText(url);notice("Link copied")},x)}}
 function onboard(){const d=dialog("Register restaurant"),f=form(d,[["name","Restaurant name","text"],["slug","Website address (auto generated)","text"],["email","Owner email","email"],["plan","Subscription plan","select","STARTER",["STARTER","PRO","BUSINESS"]]],async b=>{await enroll(b,d)},"Set up owner authenticator");let edited=false;f.elements.slug.oninput=()=>edited=true;f.elements.name.oninput=()=>{if(!edited)f.elements.slug.value=f.elements.name.value.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,40).replace(/-+$/g,"")};}
 function dialog(title){document.querySelector("dialog")?.remove();const d=el("dialog",undefined,document.body);el("h2",title,d);btn("Close",()=>d.close(),d);d.addEventListener("close",()=>d.remove());d.showModal();return d}
-async function printQR(label,url){const {default:QRCode}=await import("/qr.js");const d=dialog("Table QR · "+label);const canvas=el("canvas",undefined,d);await QRCode.toCanvas(canvas,url,{width:260,margin:3});el("p",url,d);btn("Print QR",()=>printSection(d),d)}
+async function printQR(label,url){
+  const {default:QRCode}=await import("/qr.js");
+  const d=dialog(current.name);d.classList.add("table-qr");
+  el("h3",label,d);
+  const canvas=el("canvas",undefined,d);
+  await QRCode.toCanvas(canvas,url,{width:520,margin:4});
+  el("p","Scan to view the menu and order at your table.",d);
+  btn("Print QR",()=>printSection(d),d);
+}
 function printSection(s){document.querySelectorAll(".print-target").forEach(x=>x.classList.remove("print-target"));s.classList.add("print-target");document.body.classList.add("printing");try{window.print()}finally{document.body.classList.remove("printing");s.classList.remove("print-target")}}
 async function suborder(t){const d=dialog("Sub-order · "+t.label),menu=(await api("/menu")).filter(i=>i.available),rid=crypto.randomUUID();if(!menu.length){el("p","No available dishes",d);return}form(d,[["id","Dish","select",menu[0].id,menu.map(i=>({value:i.id,label:i.name+" · "+money(i.price_paise)}))],["qty","Quantity","number",1],["note","Instructions","text","",[],true]],async b=>{await api("/suborders",{table_id:t.id,session_id:t.session_id,request_id:rid,items:[{id:b.id,qty:Number(b.qty),note:b.note}]});d.close();await refresh()},"Send to kitchen")}
 function receipt(parent,b){el("h2",b.seller_name||"Invoice",parent);el("p","Invoice "+b.id+(b.gstin?" · GSTIN "+b.gstin:""),parent);for(const i of b.items||[])line(parent,i.qty+" × "+i.name,money(i.qty*i.price_paise));line(parent,"Subtotal",money(b.subtotal));line(parent,(b.offer_name||"Offer discount")+(b.voucher_code?" · "+b.voucher_code:""),"−"+money(b.offer_discount));line(parent,"Additional discount","−"+money(b.extra_discount));line(parent,"Tax ("+b.tax_bps/100+"%)",money(b.tax));line(parent,"Final payable",money(b.total));for(const p of b.payments||[])line(parent,p.method+(p.reference?" · "+p.reference:""),money(p.amount));line(parent,"Paid",money(b.paid));line(parent,"Balance",money(Number(b.total)-Number(b.paid)))}
 function quote(sub,offer,tax,extra=0){const discount=offer&&sub>=Number(offer.min_paise||0)?Math.round(sub*Number(offer.bps||0)/10000):0;const x=Math.round((sub-discount)*extra/10000),net=sub-discount-x,gst=Math.round(net*Number(tax||0)/10000);return {discount,extra:x,net,gst,total:net+gst}}
 function breakup(parent,sub,offer,tax,extra=0){const q=quote(sub,offer,tax,extra);parent.replaceChildren();line(parent,"Subtotal",money(sub));line(parent,(offer?.name||offer?.offer_name||"Offer discount"),"−"+money(q.discount));if(extra)line(parent,"Additional discount","−"+money(q.extra));line(parent,"After discounts",money(q.net));line(parent,"Estimated GST ("+Number(tax||0)/100+"%)",money(q.gst));line(parent,"Estimated payable",money(q.total));return q}
 async function billDialog(t){const b=await api("/bill?session="+t.session_id),d=dialog("Billing · "+t.label);if(b.preview){const out=el("div",undefined,d),f=form(d,[["extra","Additional discount % (optional)","number",0]],async v=>{await api("/bill",{table_id:t.id,session_id:t.session_id,expected_subtotal:Number(b.subtotal),extra_bps:Math.round(Number(v.extra)*100)});d.close();await billDialog(t);await refresh()},"Generate bill");const render=()=>breakup(out,Number(b.subtotal),b,b.tax_bps,Math.min(9999,Math.max(0,Math.round(Number(f.elements.extra.value)*100)||0)));f.elements.extra.min=0;f.elements.extra.max=99.99;f.elements.extra.oninput=render;render();return}const block=el("div",undefined,d);receipt(block,b);btn("Print / Save PDF",()=>printSection(block),d);const due=Number(b.total)-Number(b.paid);if(due>0){let request=crypto.randomUUID();form(d,[["amount","Received amount (₹)","number",due/100],["method","Method","select","CASH",["CASH","UPI","CARD"]],["reference","UPI/card reference","text","",[],true]],async v=>{if(!confirm("Confirm funds were actually received?"))return;const result=await api("/payments",{invoice_id:b.id,request_id:request,amount:Math.round(Number(v.amount)*100),method:v.method,reference:v.reference,confirmed:true});notice(result.settled?"Paid · table released":"Partial payment recorded");d.close();await billDialog(t);await refresh()},"Record received payment")}}
-const gp=(suffix="")=>"/guest/"+qr+suffix;
+const gp=(suffix="")=>"/guest/"+qr+suffix+(slug?"?slug="+encodeURIComponent(slug):"");
 async function guest(){clearTimer();const gen=++generation;try{guestData=await api(gp());renderGuest();if(guestData.status==="OPEN"||guestData.status==="NEW"){const tick=async()=>{if(gen!==generation)return;try{if(!document.hidden&&!app.contains(document.activeElement)&&!document.querySelector("dialog[open]")){guestData=await api(gp());renderGuest()}}catch(e){if(e.status===423){locked();return}}if(gen===generation)timer=setTimeout(tick,15000)};timer=setTimeout(tick,15000)}}catch(e){if(e.status===423)return locked();app.replaceChildren();el("h2",e.message);btn("Refresh",guest)}}
-function renderGuest(){const d=guestData;tabIcon("guest",d.restaurant_id,d.logo_id);document.title=d.table+" · "+d.restaurant;app.replaceChildren();document.body.dataset.view="customer";const mark=restaurantLogo(app,d.restaurant);if(d.logo_id){mark.querySelector("svg").remove();mark.prepend(imageAt(mark,d.restaurant_id,d.logo_id,"store-logo"))}el("p",d.table+" · "+(d.status==="OPEN"?"Locked to this device":d.status==="NEW"?"Ready to order":d.status)).className="pill";if(d.bill){const s=section(app,d.status==="CLOSED"?"Thank you!":"Your final bill");receipt(s,d.bill);btn("Print / Save PDF",()=>printSection(s),s)}if(d.status==="CLOSED"||d.status==="CANCELLED"){cart.clear();orderRequest=null;btn("Start new dining session",async()=>{await api(gp("/reset"),{});await guest()});return}if(d.orders.length){const s=section(app,"My orders");for(const o of d.orders){const x=section(s,"#"+o.id.slice(0,8)+" · "+o.status);for(const i of o.items)line(x,i.qty+" × "+i.name,money(i.qty*i.price_paise));if(o.status==="RECEIVED"&&!d.bill)btn("Cancel order",async()=>{if(confirm("Cancel order?")){await api(gp("/cancel"),{id:o.id});await guest()}},x)}btn("Call waiter",async()=>{await api(gp("/call"),{kind:"WAITER"});notice("Waiter requested")},s);btn("Request bill",async()=>{await api(gp("/call"),{kind:"BILL"});notice("Bill requested")},s)}if(d.bill)return;const s=section(app,"Explore the menu");const search=el("input",undefined,s);search.placeholder="Search dishes, drinks...";search.className="search";const grid=el("div",undefined,s);grid.className="menu-grid";search.oninput=()=>{for(const c of grid.children)c.hidden=!c.dataset.name.includes(search.value.toLowerCase())};for(const i of d.menu){const x=section(grid,undefined);x.className="card food";x.dataset.name=i.name.toLowerCase();const art=el("div",undefined,x);art.className="foodart";if(i.photo_id)imageAt(art,d.restaurant_id,i.photo_id,"dish-photo");else icon("CookingPot",art,24);const bdy=el("div",undefined,x);bdy.className="foodbody";el("h3",i.name,bdy);el("p",money(i.price_paise),bdy).className="price";let update;const adjust=n=>{const old=cart.get(i.id)||{qty:0,note:""},q=Math.min(i.stock??50,50,Math.max(0,old.qty+n));if(q)cart.set(i.id,{...old,qty:q});else cart.delete(i.id);orderRequest=null;update(q);renderCheckout()};update=stepper(bdy,i.name,cart.get(i.id)?.qty||0,Math.min(50,i.stock??50),q=>adjust(q-(cart.get(i.id)?.qty||0)))}const out=el("div",undefined,app);out.id="checkout";renderCheckout()}
-function renderCheckout(){const d=guestData,out=document.querySelector("#checkout");if(!out)return;out.replaceChildren();const s=section(out,"Review order & payment breakup");let subtotal=0;for(const [id,x] of cart){const i=d.menu.find(i=>i.id===id);if(!i){cart.delete(id);continue}subtotal+=i.price_paise*x.qty;line(s,x.qty+" × "+i.name,money(i.price_paise*x.qty));const note=el("input",undefined,s);note.placeholder="Special instructions";note.value=x.note;note.maxLength=300;note.oninput=()=>{x.note=note.value;orderRequest=null}}const existing=d.orders.filter(o=>o.status!=="CANCELLED").reduce((sum,o)=>sum+Number(o.total_paise),0);line(s,"Previously ordered",money(existing));line(s,"Current cart",money(subtotal));const q=el("div",undefined,s);breakup(q,existing+subtotal,d.offer,d.tax_bps);el("small","Estimate for the entire dining session. Staff discounts and final tax may change.",s);
+function renderGuest(){const d=guestData;tabIcon("guest",d.restaurant_id,d.logo_id);document.title=d.table+" · "+d.restaurant;
+  const query=app.querySelector("#table-menu .search")?.value||"";
+  const content=publicSite({name:d.restaurant,id:d.restaurant_id,website:d.website,logo_id:d.logo_id,cover_id:d.cover_id},d);
+  if(d.bill){const s=section(content,d.status==="CLOSED"?"Thank you!":"Your final bill");s.id="table-bill";receipt(s,d.bill);btn("Print / Save PDF",()=>printSection(s),s)}
+  if(d.status==="CLOSED"||d.status==="CANCELLED"){cart.clear();orderRequest=null;btn("Start new dining session",async()=>{await api(gp("/reset"),{});await guest()},content);return}
+  if(d.orders.length){const s=section(content,"My orders");s.id="table-orders";for(const o of d.orders){const x=section(s,"#"+o.id.slice(0,8)+" · "+o.status);for(const i of o.items)line(x,i.qty+" × "+i.name,money(i.qty*i.price_paise));if(o.status==="RECEIVED"&&!d.bill)btn("Cancel order",async()=>{if(confirm("Cancel order?")){await api(gp("/cancel"),{id:o.id});await guest()}},x)}btn("Call waiter",async()=>{await api(gp("/call"),{kind:"WAITER"});notice("Waiter requested")},s);btn("Request bill",async()=>{await api(gp("/call"),{kind:"BILL"});notice("Bill requested")},s)}
+  if(d.bill)return;
+  const s=section(content,"Explore the menu");s.id="table-menu";
+  if(!d.menu.length){el("p","No dishes are available right now. Please ask your waiter.",s);if(!d.orders.length)return}
+  const search=el("input",undefined,s);search.hidden=!d.menu.length;search.placeholder="Search dishes, drinks...";search.className="search";const grid=el("div",undefined,s);grid.className="menu-grid";search.oninput=()=>{for(const c of grid.children)c.hidden=!c.dataset.name.includes(search.value.toLowerCase())};for(const i of d.menu){const x=section(grid,undefined);x.className="card food";x.dataset.name=i.name.toLowerCase();const art=el("div",undefined,x);art.className="foodart";if(i.photo_id)imageAt(art,d.restaurant_id,i.photo_id,"dish-photo");else icon("CookingPot",art,24);const bdy=el("div",undefined,x);bdy.className="foodbody";el("h3",i.name,bdy);el("p",money(i.price_paise),bdy).className="price";let update;const adjust=n=>{const old=cart.get(i.id)||{qty:0,note:""},q=Math.min(i.stock??50,50,Math.max(0,old.qty+n));if(q)cart.set(i.id,{...old,qty:q});else cart.delete(i.id);orderRequest=null;update(q);renderCheckout()};update=stepper(bdy,i.name,cart.get(i.id)?.qty||0,Math.min(50,i.stock??50),q=>adjust(q-(cart.get(i.id)?.qty||0)))}
+  if(query){search.value=query;search.oninput()}
+  const out=el("div",undefined,content);out.id="checkout";renderCheckout()}
+function renderCheckout(){const d=guestData,out=document.querySelector("#checkout");if(!out)return;out.replaceChildren();app.querySelector(".cart-dock")?.remove();if(!cart.size&&!d.orders.length)return;const s=section(out,"Review order · "+d.table);let subtotal=0;for(const [id,x] of cart){const i=d.menu.find(i=>i.id===id);if(!i){cart.delete(id);continue}subtotal+=i.price_paise*x.qty;line(s,x.qty+" × "+i.name,money(i.price_paise*x.qty));const note=el("input",undefined,s);note.placeholder="Special instructions";note.value=x.note;note.maxLength=300;note.oninput=()=>{x.note=note.value;orderRequest=null}}const existing=d.orders.filter(o=>o.status!=="CANCELLED").reduce((sum,o)=>sum+Number(o.total_paise),0);line(s,"Previously ordered",money(existing));line(s,"Current cart",money(subtotal));const q=el("div",undefined,s);breakup(q,existing+subtotal,d.offer,d.tax_bps);el("small","Estimate for the entire dining session. Staff discounts and final tax may change.",s);
 if(d.status==="OPEN"){for(const o of d.offers)btn("Apply "+o.name,async()=>{await api(gp("/offer"),{id:o.id});await guest()},s);form(s,[["code","Voucher code","text"]],async b=>{await api(gp("/offer"),{code:b.code});await guest()},"Apply voucher");if(d.offer)btn("Remove offer",async()=>{await api(gp("/offer"),{});await guest()},s)}else el("p","You can apply dining offers after your first order.",s);
-app.querySelector(".cart-dock")?.remove();
 if(cart.size){
  const dock=el("div");dock.className="cart-dock";
  btn(money(subtotal)+" · Review cart →",()=>out.scrollIntoView({behavior:"smooth"}),dock);
 }
-if(cart.size)btn("Place order",async()=>{orderRequest||=crypto.randomUUID();await api(gp("/order"),{request_id:orderRequest,items:Array.from(cart,([id,x])=>({id,...x}))});cart.clear();orderRequest=null;notice("Order sent to kitchen");await guest()},s)}
+if(cart.size)btn("Place order",async()=>{orderRequest||=crypto.randomUUID();await api(gp("/order"),{request_id:orderRequest,items:Array.from(cart,([id,x])=>({id,...x}))});cart.clear();orderRequest=null;notice("Order sent to kitchen");await guest();document.getElementById("table-orders")?.scrollIntoView({behavior:"smooth"})},s)}
 function photoUrl(rid,id){return "/api/photos/"+rid+"/"+id}
 function imageAt(parent,rid,id,cls){
   const image=el("img",undefined,parent);
@@ -490,7 +532,7 @@ function stepper(parent,name,count,max,change){
       const minus=btn("−",()=>change(count-1),group);minus.setAttribute("aria-label","Remove one "+name);
       el("strong",String(n),group);
     }
-    const plus=btn(n?"+":"Add +",()=>change(count+1),group);
+    const plus=btn(n?"+":"Add",()=>change(count+1),group);
     plus.disabled=n>=max;plus.setAttribute("aria-label","Add "+name);
   }
   update(count);return update;
