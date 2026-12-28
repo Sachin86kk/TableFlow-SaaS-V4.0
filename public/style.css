@@ -266,3 +266,70 @@ body .code-boxes input:is([name=otp],[name=actorOtp]){position:absolute;inset:0;
 [data-workspace=kitchen] .work-top .workspace-back{color:#ffe4ab}
 [data-workspace=kitchen] .lane .ticket h2{letter-spacing:.02em}
 [data-workspace=admin] .verified span,[data-workspace=waiter] .verified span,[data-workspace=kitchen] .verified span{background:#146d4c;color:white}
+
+/* Touch navigation and restaurant media */
+@media(max-width:850px) and (prefers-reduced-motion:no-preference){
+ dialog.drawer[open]{animation:drawer-in .28s cubic-bezier(.18,.75,.18,1);will-change:transform}
+ dialog.drawer[open]::backdrop{animation:veil .24s}
+ dialog.drawer.leaving[open]{animation:drawer-in .18s ease-in reverse both}
+ dialog.drawer.leaving[open]::backdrop{animation:veil .18s reverse both}
+ @keyframes drawer-in{from{transform:translate3d(-101%,0,0)}to{transform:translateZ(0)}}
+ @keyframes veil{from{opacity:0}to{opacity:1}}
+}
+body:has(.drawer[open]){overflow:hidden}.sidebar{overscroll-behavior:contain}
+.gallery{display:flex;flex-wrap:wrap;gap:16px;margin:18px 0}
+.upload{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.gallery .upload{background:var(--paper);padding:12px;border-radius:14px;flex:1 1 245px}
+.upload button{font-size:13px;margin:0}
+.thumb,.store-logo,.cover-preview{display:block;object-fit:cover;border-radius:11px;width:58px;height:58px}
+.store-logo{width:44px;height:44px;border-radius:50%;object-fit:contain;background:white}
+.cover-preview{width:110px}.upload .quiet{color:#943b2d;background:#f9eae4}
+.site .cover .order-link{border-radius:32px;padding:15px 22px;background:var(--accent);color:var(--tone);margin:6px 12px 6px 0;text-decoration:none}
+.cover .order-link+button{color:white;background:#16241f88;border:1px solid #ffffff91}
+.store{max-width:1260px;width:92%;margin:0 auto 90px}
+.store-head,.store-head a{display:flex;align-items:center;gap:12px}
+.store-head{justify-content:space-between;padding:20px 0}
+.store-head a{font-size:20px;letter-spacing:-.035em;text-decoration:none}
+.store-head button{flex:none;margin:0}
+.shop-banner{position:relative;isolation:isolate;background:#103b2d;color:#fff9ec;border-radius:24px;padding:clamp(22px,4vw,52px);overflow:hidden}
+.shop-banner small{color:#ffdf99;letter-spacing:.18em;font-weight:700}
+.shop-banner h1{max-width:75%;margin:10px 0;font-size:clamp(30px,4vw,58px)}
+.shop-banner p{color:#fff9ec;margin:0}
+.banner-photo{position:absolute;inset:0 0 0 auto;height:100%;width:62%;object-fit:cover;z-index:-2}
+.shop-banner:before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#103b2d 38%,#103b2d88 75%,transparent)}
+.shop-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(310px,32%);gap:24px;align-items:start;margin-top:24px}
+.shop-main input{margin:0 0 16px;padding:15px;border-radius:16px}
+.catalog{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,225px),1fr));gap:16px}
+.catalog article{background:white;border:1px solid var(--line);border-radius:20px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 4px 20px #162c2310}
+.dish-art,.foodart:has(img){display:grid;place-items:center;width:100%;aspect-ratio:1.58;background:#f6eddb;color:#897450;overflow:hidden;position:relative}
+.dish-photo{width:100%;height:100%;position:absolute;inset:0;object-fit:cover}
+.foodart:has(img){float:none;margin-bottom:14px;border-radius:11px}
+.catalog article>div:last-child{padding:16px;display:flex;flex:1;flex-direction:column}
+.catalog h3{line-height:1.22;margin-bottom:5px}.catalog .row{margin-top:auto;padding-top:16px;flex-wrap:wrap}
+.basket{margin:0;position:sticky;top:16px;max-height:calc(100dvh - 32px);overflow:auto}
+.basket h2{margin-bottom:15px}.basket>.item:nth-last-child(2){font-size:18px;border:0}
+.basket>button,.cart-dock button{margin:12px 0 0;width:100%;min-height:50px;font-size:16px}
+.stepper{border-radius:12px;overflow:hidden;display:inline-flex;align-items:center;border:1px solid #16764b;background:#effaf2;vertical-align:middle;flex-shrink:0}
+.stepper.filled{background:#15704a;color:white}
+body .stepper button,body .item .stepper button{background:transparent;color:#126641;font-size:16px;font-weight:750;margin:0;border-radius:0;min-width:84px;min-height:42px;padding:6px 10px}
+body .stepper.filled button,body .item .stepper.filled button{color:white;min-width:36px;font-size:20px}
+.stepper strong{min-width:20px;text-align:center}
+.basket .item{gap:6px;flex-wrap:wrap}.basket .item>span:first-child{flex-basis:115px}
+.cart-dock{display:none}
+[data-tab="Online orders"] .directory a{margin-left:14px}
+@media(max-width:850px){
+ .shop-main{display:block}.basket{position:static;max-height:none;margin:24px 0 120px}
+ .cart-dock{display:block;position:fixed;bottom:0;left:0;right:0;z-index:10;background:#fffffff5;box-shadow:0 -6px 18px #12291812;padding:12px 4% calc(12px + env(safe-area-inset-bottom))}
+ .cart-dock button{margin:0}
+ [data-view=customer] main{padding-bottom:90px}
+ .shop-banner h1{max-width:92%}.store-head a{font-size:17px}
+}
+@media(max-width:540px){
+ .catalog{grid-template-columns:1fr;gap:10px}
+ .catalog article{flex-direction:row-reverse;align-items:stretch;padding:12px;gap:12px;border-radius:15px}
+ .catalog article>div:last-child{padding:0;min-width:0}
+ .dish-art{width:32%;aspect-ratio:auto;min-height:102px;border-radius:12px}
+ .catalog h3{font-size:16px}.catalog .row{padding-top:9px;gap:4px}.catalog small{font-size:12px}
+ .basket .item>span:first-child{flex-basis:92px}
+ .site .cover .order-link,.cover .order-link+button{font-size:14px;padding:12px 14px;margin:5px 4px 5px 0}
+}

@@ -10,13 +10,14 @@ export function websiteProfile(b,fail){
   if(profile.phone&&!/^\d{6,15}$/.test(profile.phone.replace(/\D/g,"")))fail(400,"Use 6–15 digits for the phone number");
   profile.theme=["Forest","Spice","Midnight"].includes(b.theme)?b.theme:"Forest";
   profile.cover=b.cover==="Kitchen"?"Kitchen":"Dining room";
+  profile.ordering=["Pickup","Pickup and delivery","Paused"].includes(b.ordering)?b.ordering:"Pickup";
   return profile;
 }
 export async function siteSettings({sql,a,m,r,readBody,fail,json}){
   if(!["ADMIN","OWNER"].includes(a.role))fail(403,"Access denied");
   if(m==="GET"){
-    const [row]=await sql`SELECT website FROM tf.restaurants WHERE id=${a.restaurant_id}`;
-    return json(websiteProfile(row.website,fail));
+    const [row]=await sql`SELECT website,logo_id,cover_id FROM tf.restaurants WHERE id=${a.restaurant_id}`;
+    return json({...websiteProfile(row.website,fail),logo_id:row.logo_id,cover_id:row.cover_id});
   }
   if(m!=="PATCH")fail(405,"Method not allowed");
   const profile=websiteProfile(await readBody(r),fail);
