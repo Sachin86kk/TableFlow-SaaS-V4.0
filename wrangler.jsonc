@@ -13,7 +13,8 @@
       "/super-admin",
       "/super-admin/*",
       "/r/*"
-    ]
+    ],
+    "not_found_handling": "single-page-application"
   },
   "observability": {
     "enabled": true
