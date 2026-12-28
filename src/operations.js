@@ -4,21 +4,28 @@ const str=(x,max)=>typeof x==="string"?x.trim().slice(0,max):"";
 function checkItems(items,uuid,fail){if(!Array.isArray(items)||items.length<1||items.length>30||items.some(x=>!x||!uuid(x.id)||!integer(x.qty,1,50)||typeof(x.note??"")!=="string"||(x.note||"").length>300)||new Set(items.map(x=>x.id)).size!==items.length)fail(400,"Invalid cart");return items.map(x=>({id:x.id,qty:x.qty,note:x.note||""}))}
 async function receipt(sql,tx,sid){const [b]=await tx(sql`SELECT i.*,coalesce((SELECT sum(amount) FROM tf.payments p WHERE p.restaurant_id=i.restaurant_id AND p.invoice_id=i.id),0) paid FROM tf.invoices i WHERE session_id=${sid}`);if(!b)return null;delete b.restaurant_id;const items=await tx(sql`SELECT i.name,i.qty,i.price_paise,i.note FROM tf.order_items i JOIN tf.orders o ON o.restaurant_id=i.restaurant_id AND o.id=i.order_id WHERE o.session_id=${sid} AND o.status<>'CANCELLED' ORDER BY o.created_at,i.id`);const payments=await tx(sql`SELECT method,amount,reference,created_at FROM tf.payments WHERE invoice_id=${b.id} ORDER BY created_at`);return {...b,items,payments}}
 const orderList=(sql,sid)=>sql`SELECT o.id,o.parent_id,o.session_id,o.source,o.status,o.total_paise,o.created_at,d.table_id,t.label,coalesce((SELECT jsonb_agg(jsonb_build_object('name',i.name,'qty',i.qty,'price_paise',i.price_paise,'note',i.note) ORDER BY i.id) FROM tf.order_items i WHERE i.restaurant_id=o.restaurant_id AND i.order_id=o.id),'[]'::jsonb) items FROM tf.orders o JOIN tf.dining_sessions d ON d.restaurant_id=o.restaurant_id AND d.id=o.session_id JOIN tf.dining_tables t ON t.restaurant_id=d.restaurant_id AND t.id=d.table_id WHERE (${sid}::uuid IS NULL OR o.session_id=${sid}::uuid) AND (${sid}::uuid IS NOT NULL OR d.status='OPEN') ORDER BY o.created_at,o.id LIMIT 300`;
-const guestCookie=t=>"__Host-tf_guest="+t+"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=2592000";
+const guestCookie=(table,t)=>"__Host-tf_guest_"+table+"="+t+"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=2592000";
 export async function guestOperations({sql,r,p,m,json,fail,readBody,limit,uuid,digest,randomToken,env,ctx,publish}){
 const match=p.match(/^\/api\/guest\/([a-f0-9]{64})(?:\/(order|cancel|call|offer|reset))?$/);if(!match)fail(404,"Table not found");const [,qr,action]=match;
 const [d]=await sql`SELECT q.restaurant_id,q.table_id,r.name,r.state,r.trial_until,r.paid_until,r.tax_bps FROM tf.qr_directory q JOIN tf.restaurants r ON r.id=q.restaurant_id WHERE q.token=${qr}`;
 if(!d)fail(404,"Table not found");if(d.state==="SUSPENDED"||(d.state==="TRIAL"&&new Date(d.trial_until)<=new Date())||(d.state==="ACTIVE"&&d.paid_until&&new Date(d.paid_until)<=new Date()))fail(403,"Restaurant unavailable");
 const tx=async query=>(await sql.transaction([sql`SELECT set_config('tf.tenant',${d.restaurant_id},true)`,query]))[1];
-let token=(r.headers.get("Cookie")||"").match(/(?:^|;\s*)__Host-tf_guest=([a-f0-9]{64})(?:;|$)/)?.[1];const newToken=!token;if(!token)token=randomToken();const h=await digest(token);
+const cookies=(r.headers.get("Cookie")||"").split(/;\s*/);
+const readToken=name=>cookies.find(c=>c.startsWith(name+"="))?.slice(name.length+1);
+let token=readToken("__Host-tf_guest_"+d.table_id)??readToken("__Host-tf_guest");
+if(!/^[a-f0-9]{64}$/.test(token||""))token=null;
+const newToken=!token;if(!token)token=randomToken();const h=await digest(token);
 const [s]=await tx(sql`SELECT id,status FROM tf.dining_sessions WHERE table_id=${d.table_id} AND guest_hash=${h} AND (status='OPEN' OR closed_at>now()-interval '30 days')`);
-if(m==="GET"&&!action){const [table]=await tx(sql`SELECT label FROM tf.dining_tables WHERE id=${d.table_id}`);if(!table)fail(404,"Table not found");const [busy]=await tx(sql`SELECT EXISTS(SELECT 1 FROM tf.dining_sessions WHERE table_id=${d.table_id} AND status='OPEN') busy`);if(busy.busy&&!s)fail(423,"This table is already booked by another guest");
-const orders=s?await tx(orderList(sql,s.id)):[],bill=s?await receipt(sql,tx,s.id):null;
+if(!s && (m==="GET"||m==="POST")){
+  const [occupied]=await tx(sql`SELECT 1 FROM tf.dining_sessions WHERE table_id=${d.table_id} AND status='OPEN'`);
+  if(occupied)fail(423,"This table is already booked by another guest");
+}
+if(m==="GET"&&!action){const [table]=await tx(sql`SELECT label FROM tf.dining_tables WHERE id=${d.table_id}`);if(!table)fail(404,"Table not found");const orders=s?await tx(orderList(sql,s.id)):[],bill=s?await receipt(sql,tx,s.id):null;
 const [offer]=s?await tx(sql`SELECT name,code,bps,min_paise FROM tf.selections WHERE session_id=${s.id}`):[];
 const menu=!s||s.status==="OPEN"&&!bill?await tx(sql`SELECT id,name,price_paise,stock,prep_minutes FROM tf.menu WHERE available AND (stock IS NULL OR stock>0) ORDER BY name LIMIT 500`):[];
 const offers=await tx(sql`SELECT id,name,bps,min_paise FROM tf.offers WHERE active AND code='' ORDER BY name LIMIT 100`);
-return json({restaurant:d.name,table:table.label,status:s?.status||"NEW",tax_bps:d.tax_bps,orders,menu,offers,offer:offer||null,bill},200,newToken?{"Set-Cookie":guestCookie(token)}:{})}
-if(m!=="POST")fail(405,"Method not allowed");await limit(sql,r,"guest-"+qr.slice(0,16),120);if(action==="reset"){if(s?.status==="OPEN")fail(409,"Current dining session is open");return json({ok:true},200,{"Set-Cookie":guestCookie(randomToken())})}if(newToken)fail(403,"Open the menu first");const b=await readBody(r);
+return json({restaurant:d.name,table:table.label,status:s?.status||"NEW",tax_bps:d.tax_bps,orders,menu,offers,offer:offer||null,bill},200,newToken?{"Set-Cookie":guestCookie(d.table_id,token)}:{})}
+if(m!=="POST")fail(405,"Method not allowed");await limit(sql,r,"guest-"+qr.slice(0,16),120);if(action==="reset"){if(s?.status==="OPEN")fail(409,"Current dining session is open");return json({ok:true},200,{"Set-Cookie":guestCookie(d.table_id,randomToken())})}if(newToken)fail(403,"Open the menu first");const b=await readBody(r);
 if(action==="order"){if(!uuid(b.request_id))fail(400,"Invalid request ID");const items=checkItems(b.items,uuid,fail);const [row]=await tx(sql`SELECT tf.place_order(${d.table_id},${h},NULL,${b.request_id},${JSON.stringify(items)}::jsonb,'CUSTOMER') id`);ctx?.waitUntil(publish(env,d.restaurant_id));return json(row,201)}
 if(!s)fail(403,"Place an order first");
 if(action==="cancel"){if(!uuid(b.id))fail(400,"Invalid order");await tx(sql`SELECT tf.set_order_state(${b.id},'RECEIVED','CANCELLED',${h})`);ctx?.waitUntil(publish(env,d.restaurant_id));return json({ok:true})}
