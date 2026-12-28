@@ -1,8 +1,8 @@
+import {tenantBatch} from "./tenant.js";
 import {digest,validSlug} from "./security.js";
 import {websiteProfile} from "./website.js";
 
 const trim=v=>typeof v==="string"?v.trim():"";
-const tenant=(sql,id)=>sql`SELECT set_config('tf.tenant',${id},true)`;
 const admin=a=>["ADMIN","OWNER"].includes(a.role);
 
 function validJPEG(raw){
@@ -24,7 +24,7 @@ export async function media({sql,r,p,m,a,json,fail,uuid,limit,readBody,ctx}){
   if(m==="GET"&&uuid(slot)&&uuid(id)){
     const cached=await globalThis.caches?.default?.match(r);
     if(cached)return cached;
-    const [,[image]]=await sql.transaction([tenant(sql,slot),sql`SELECT content FROM tf.photos WHERE restaurant_id=${slot} AND id=${id}`]);
+    const [,[image]]=await tenantBatch(sql,slot,sql`SELECT content FROM tf.photos WHERE restaurant_id=${slot} AND id=${id}`);
     if(!image)fail(404,"Photo unavailable");
     const bytes=Uint8Array.from(atob(image.content),c=>c.charCodeAt(0));
     const response=new Response(bytes,{headers:{"Content-Type":image.content.startsWith("/9j/")?"image/jpeg":"image/webp","Cache-Control":"public, max-age=86400, immutable","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'"}});
@@ -62,12 +62,12 @@ export async function media({sql,r,p,m,a,json,fail,uuid,limit,readBody,ctx}){
   const update=slot==="logo"?sql`UPDATE tf.restaurants SET logo_id=${photo} WHERE id=${rid} RETURNING id`:
     slot==="cover"?sql`UPDATE tf.restaurants SET cover_id=${photo} WHERE id=${rid} RETURNING id`:
     sql`UPDATE tf.menu SET photo_id=${photo} WHERE id=${slot} AND restaurant_id=${rid} RETURNING id`;
-  const [,rows]=await sql.transaction([tenant(sql,rid),update,photo?
+  const [,rows]=await tenantBatch(sql,rid,update,photo?
     sql`INSERT INTO tf.photos(restaurant_id,slot,id,content)
       SELECT ${rid},${slot},${photo},${data} WHERE ${slot}::text IN ('logo','cover')
       OR EXISTS(SELECT 1 FROM tf.menu WHERE id::text=${slot} AND restaurant_id=${rid})
       ON CONFLICT(restaurant_id,slot) DO UPDATE SET content=excluded.content,id=excluded.id`:
-    sql`DELETE FROM tf.photos WHERE restaurant_id=${rid} AND slot=${slot}`]);
+    sql`DELETE FROM tf.photos WHERE restaurant_id=${rid} AND slot=${slot}`);
   if(!rows.length)fail(404,"Dish not found");
   return json({id:photo});
 }
@@ -79,10 +79,10 @@ export async function store({sql,r,p,m,readBody,json,fail,uuid,limit,notify}){
   const [v]=await sql`SELECT id,slug,name,website,tax_bps,logo_id,cover_id FROM tf.restaurants
     WHERE slug=${slug} AND (state='TRIAL' AND trial_until>now() OR state='ACTIVE' AND (paid_until IS NULL OR paid_until>now()))`;
   if(!v)fail(404,"Restaurant unavailable");
-  const tx=async q=>(await sql.transaction([tenant(sql,v.id),q]))[1];
+  const tx=async q=>(await tenantBatch(sql,v.id,q))[1];
   if(!action&&m==="GET"){
     const menu=await tx(sql`SELECT id,name,price_paise,prep_minutes,stock,photo_id FROM tf.menu
-      WHERE available AND (stock IS NULL OR stock>0) ORDER BY name LIMIT 500`);
+      WHERE restaurant_id=tf.tenant() AND available AND (stock IS NULL OR stock>0) ORDER BY name LIMIT 500`);
     return json({...v,website:websiteProfile(v.website,fail),menu});
   }
   if(!action||m!=="POST")fail(405,"Invalid request");
@@ -101,7 +101,7 @@ export async function store({sql,r,p,m,readBody,json,fail,uuid,limit,notify}){
     await tx(sql`SELECT tf.checkout_web(${hash},${JSON.stringify(items)}::jsonb,${name},${phone},${address},${mode},${b.total})`);
     notify(v.id);
   }
-  const [order]=await tx(sql`SELECT id,status,total,subtotal,tax,fulfillment,items,created_at FROM tf.web_orders WHERE request_hash=${hash}`);
+  const [order]=await tx(sql`SELECT id,status,total,subtotal,tax,fulfillment,items,created_at FROM tf.web_orders WHERE restaurant_id=tf.tenant() AND request_hash=${hash}`);
   if(!order)fail(404,"Order not found");
   return json(order,action==="orders"?201:200);
 }
@@ -114,7 +114,7 @@ export async function onlineOrders({sql,a,m,r,readBody,json,fail,uuid,notify,ten
     return json(await tx(sql`SELECT id,items,total,subtotal,tax,fulfillment,status,created_at,
       CASE WHEN ${contact} THEN customer END customer,CASE WHEN ${contact} THEN phone END phone,
       CASE WHEN ${contact} THEN address END address FROM tf.web_orders
-      WHERE status NOT IN ('CANCELLED','COMPLETED') OR created_at>now()-interval '24 hours'
+      WHERE restaurant_id=tf.tenant() AND (status NOT IN ('CANCELLED','COMPLETED') OR created_at>now()-interval '24 hours')
       ORDER BY (status IN ('CANCELLED','COMPLETED')),created_at DESC LIMIT 300`));
   }
   if(m!=="PATCH")fail(405,"Method not allowed");

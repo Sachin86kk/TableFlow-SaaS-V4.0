@@ -1,3 +1,4 @@
+import {tenantBatch} from "./tenant.js";
 import {media,store,onlineOrders} from "./store.js";
 import {websiteProfile,siteSettings} from "./website.js";
 import {restaurantLogin,enrollment} from "./restaurant-auth.js";
@@ -20,9 +21,9 @@ async function account(sql,r){const t=cookieToken(r.headers.get("Cookie"));if(!t
 function permitted(a,p){if(!can(a.role,p))fail(403,"Access denied")}
 function activeTenant(a){if(!a.restaurant_id)fail(403,"Restaurant account required");if(a.state==="SUSPENDED"||(a.state==="TRIAL"&&new Date(a.trial_until)<=new Date())||(a.state==="ACTIVE"&&a.paid_until&&new Date(a.paid_until)<=new Date()))fail(403,"Subscription inactive")}
 async function session(sql,id){const token=randomToken(),h=await digest(token);await sql`INSERT INTO tf.sessions(token_hash,account_id,expires_at) VALUES(${h},${id},now()+interval '12 hours')`;return sessionCookie(token)}
-async function tenantQuery(sql,a,query){activeTenant(a);const [,result]=await sql.transaction([sql`SELECT set_config('tf.tenant',${a.restaurant_id},true)`,query]);return result}
+async function tenantQuery(sql,a,query){activeTenant(a);const [,result]=await tenantBatch(sql,a.restaurant_id,query);return result}
 const uuid=s=>typeof s==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
-async function api(r,env,ctx){const url=new URL(r.url),p=url.pathname,m=r.method;if(!["GET","POST","PATCH","DELETE"].includes(m))fail(405,"Method not allowed");if(m!=="GET"&&p!=="/api/webhooks/razorpay"&&!sameOrigin(r))fail(403,"Origin rejected");if(p==="/api/health"&&m==="GET")return json({status:"ok",version:"4.10.0-table-cart"});if(!env.DATABASE_URL)fail(503,"Database not configured");const sql=neon(env.DATABASE_URL);if(p==="/api/webhooks/razorpay")return webhook({sql,r,env,json,fail,uuid});
+async function api(r,env,ctx){const url=new URL(r.url),p=url.pathname,m=r.method;if(!["GET","POST","PATCH","DELETE"].includes(m))fail(405,"Method not allowed");if(m!=="GET"&&p!=="/api/webhooks/razorpay"&&!sameOrigin(r))fail(403,"Origin rejected");if(p==="/api/health"&&m==="GET")return json({status:"ok",version:"4.10.1-tenant"});if(!env.DATABASE_URL)fail(503,"Database not configured");const sql=neon(env.DATABASE_URL);if(p==="/api/webhooks/razorpay")return webhook({sql,r,env,json,fail,uuid});
 const commerce={sql,r,p,m,ctx,json,fail,readBody,uuid,limit,tenantQuery,notify:id=>ctx?.waitUntil(publish(env,id))};
 if(p.startsWith("/api/store/"))return store(commerce);
 if(p.startsWith("/api/photos/")&&m==="GET")return media(commerce);
@@ -51,7 +52,7 @@ activeTenant(a);
 if(p==="/api/live"&&m==="GET"){if(!sameOrigin(r)||r.headers.get("Upgrade")?.toLowerCase()!=="websocket")fail(403,"WebSocket origin rejected");if(!env.UPDATES)fail(503,"Live updates unavailable");return connect(env,a.restaurant_id)}
 const ops=await operations({sql,r,p,m,a,json,fail,readBody,uuid,tenantQuery});if(ops){if(m!=="GET"&&ops.ok)ctx?.waitUntil(publish(env,a.restaurant_id));return ops;}
 if(p==="/api/menu"&&m==="GET"){permitted(a,"menu:read");return json(await tenantQuery(sql,a,sql`SELECT id,name,price_paise,available,prep_minutes,photo_id FROM tf.menu WHERE restaurant_id=${a.restaurant_id} ORDER BY name LIMIT 500`))}
-if(p==="/api/menu"&&m==="POST"){permitted(a,"menu:write");const b=await readBody(r),name=typeof b.name==="string"?b.name.trim():"";if(!name||name.length>100||!Number.isInteger(b.price_paise)||b.price_paise<0||b.price_paise>10000000)fail(400,"Invalid item");const id=crypto.randomUUID();await sql.transaction([sql`SELECT set_config('tf.tenant',${a.restaurant_id},true)`,sql`INSERT INTO tf.menu(restaurant_id,id,name,price_paise) VALUES(${a.restaurant_id},${id},${name},${b.price_paise})`,sql`INSERT INTO tf.audit(restaurant_id,actor_id,event) VALUES(${a.restaurant_id},${a.id},'MENU_CREATED')`]);return json({id},201)}
+if(p==="/api/menu"&&m==="POST"){permitted(a,"menu:write");const b=await readBody(r),name=typeof b.name==="string"?b.name.trim():"";if(!name||name.length>100||!Number.isInteger(b.price_paise)||b.price_paise<0||b.price_paise>10000000)fail(400,"Invalid item");const id=crypto.randomUUID();await tenantBatch(sql,a.restaurant_id,sql`INSERT INTO tf.menu(restaurant_id,id,name,price_paise) VALUES(${a.restaurant_id},${id},${name},${b.price_paise})`,sql`INSERT INTO tf.audit(restaurant_id,actor_id,event) VALUES(${a.restaurant_id},${a.id},'MENU_CREATED')`);return json({id},201)}
 if(p==="/api/menu"&&m==="PATCH"){permitted(a,"menu:write");const b=await readBody(r);if(uuid(b.id)&&typeof b.name==="string"){
   const name=b.name.trim();
   if(!name||name.length>100||!Number.isInteger(b.price_paise)||b.price_paise<0||b.price_paise>10000000||!Number.isInteger(b.prep_minutes)||b.prep_minutes<1||b.prep_minutes>180)fail(400,"Check dish name, price and preparation time");
