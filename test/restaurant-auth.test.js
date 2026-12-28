@@ -34,6 +34,9 @@ test("restaurant enrollment, one-code login, isolated menus, staff and owner rec
   new Function("module","require",bundle.outputFiles[0].text)(mod,key=>key==="cloudflare:workers"?{DurableObject:class{}}:{neon:()=>sql});
   const worker=mod.exports.default;
   const origin="https://example.org",hq="/super-admin",cookie="__Host-tf_session="+adminToken;
+  const redirect=await worker.fetch(new Request(origin+"/r/alpha/pos?account=sample"),env,{});
+  assert.equal(redirect.status,302);
+  assert.equal(redirect.headers.get("Location"),origin+"/r/alpha/admin?account=sample&tab=pos");
   async function api(path,body,portal=hq,session=cookie,status=200,method=body?"POST":"GET"){
     const req=new Request(origin+"/api/"+path,{method,headers:{"Content-Type":"application/json",Origin:origin,Cookie:session,"X-TableFlow-Portal":portal},body:body?JSON.stringify(body):undefined});
     const res=await worker.fetch(req,env,{waitUntil(){}});
@@ -64,7 +67,16 @@ test("restaurant enrollment, one-code login, isolated menus, staff and owner rec
   const second=(await login(b.key,other)).cookie;
   await api("me",null,other,first,403);
   assert.equal((await api("me",null,kitchen,first)).role,"KITCHEN");
-  for(const panel of ["pos","waiter"])assert.equal((await api("me",null,"/r/alpha/"+panel,first)).role,panel.toUpperCase());
+  for(const panel of ["waiter"])assert.equal((await api("me",null,"/r/alpha/"+panel,first)).role,panel.toUpperCase());
+  await api("me",null,"/r/alpha/pos",first,403);
+  await api("enroll/start",{role:"POS",email:"pos@example.org"},home,first,400);
+  await api("website",{phone:"javascript:invalid"},home,first,400,"PATCH");
+  await api("website",{tagline:"Welcome",cover:"Kitchen",theme:"Spice",phone:"+91 1234567890",private:"secret"},home,first,200,"PATCH");
+  await api("website",{tagline:"Wrong"},kitchen,first,403,"PATCH");
+  const pub=await api("public/restaurant?slug=alpha");
+  assert.equal(pub.website.tagline,"Welcome");
+  assert.equal(pub.website.private,undefined);
+  assert.equal((await api("public/restaurant?slug=bravo")).website.tagline,"");
   const dish=await api("menu",{name:"Dosa",price_paise:10000},home,first,201);
   await api("menu",{id:dish.id,name:"Masala dosa",price_paise:12000,prep_minutes:12},home,first,200,"PATCH");
   await api("menu",{id:dish.id,available:false},other,second,404,"PATCH");

@@ -82,7 +82,7 @@ export async function enrollment({sql,r,a,p,m,env,limit,fail,json,uuid,readBody}
     if(platform){
       if(!name||name.length>100||!["STARTER","PRO","BUSINESS"].includes(b.plan))
         fail(400,"Check restaurant name and plan");
-    }else if(!staffRoles.includes(role)) fail(400,"Invalid staff role");
+    }else if(role==="POS"||!staffRoles.includes(role)) fail(400,"Invalid staff role");
     const taken=await sql`SELECT 1 FROM tf.accounts WHERE email=${email}
       UNION ALL SELECT 1 FROM tf.restaurants WHERE slug=${slug} AND ${platform}::boolean`;
     if(taken.length) fail(409,"Email or restaurant address unavailable");
