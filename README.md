@@ -3,7 +3,7 @@
 Cloudflare Workers + Neon PostgreSQL. Separate repository; no changes to V3.14. Implemented: platform-managed restaurant registration, 15-day trial, owner/staff login, role checks, tenant-scoped menu with PostgreSQL RLS, staff provisioning, platform restaurant listing and manual suspension/activation API, basic web workspace. This is not production-ready.
 
 ## Setup
-1. Create a NEW Neon project (do not use the V3 database). Create the tf_runtime role and run db/001 through db/008 in order as migration owner. Apply only missing migrations on existing databases. Create a separate runtime login role without ownership, superuser or BYPASSRLS and apply the documented grants. Confirm RLS using that role.
+1. Create a NEW Neon project (do not use the V3 database). Create the tf_runtime role and run db/001 through db/009 in order as migration owner. Apply only missing migrations on existing databases. Create a separate runtime login role without ownership, superuser or BYPASSRLS and apply the documented grants. Confirm RLS using that role.
 2. npm install; set DATABASE_URL in .dev.vars for local HTTPS testing, or use Cloudflare Worker secret DATABASE_URL. Never commit secrets. npm test and npm run check.
 3. Cloudflare dashboard > Workers & Pages > Create > import this GitHub repo; deploy command npm run deploy. No paid service required by the configuration. Set DATABASE_URL secret before enabling access. The deployment is not performed by committing this code.
 4. Configure Worker secrets DATABASE_URL (tf_runtime), MFA_KEY (stable, 64 random hex characters). Restaurant login uses only Google Authenticator. Keep MFA_KEY stable. Keep real values out of Git.
@@ -52,3 +52,11 @@ Run migration 008 once on top of 007. Existing restaurants default to pickup wit
 - The public home keeps its branding and links to /r/{slug}/order. GET /api/store/{slug} returns orderable dishes and pricing. POST /api/store/{slug}/orders accepts the cart, an expected total in paise, fulfillment details and a random 32-byte hex token. The server checks prices, tax and stock atomically. Retry with the same token for the same order. POST /api/store/{slug}/track uses that token. Keep it private. The last order token and cart are stored per restaurant in the browser, without customer contact details.
 - Kitchen sees active tickets without addresses or phone numbers. Admin → Online orders can cancel before preparation, dispatch a delivery or confirm receipt of payment. The online queue includes active orders and recent orders from the past day. Daily reports include completed online collections. Online orders never allocate a dining table.
 - The website and ordering tab use the uploaded logo. Staff workspaces have role icons. The domain favicon provides a fallback for raw API URLs.
+
+### Table websites (4.9)
+
+In Admin → Tables, use Open table website or Print QR. Existing printed links at `/r/{slug}?table={token}` open the branded dine-in website with the table already selected. The Website panel controls the shared branding. Pausing online pickup and delivery leaves dine-in available.
+
+### Dine-in cart (4.10)
+
+Apply db/009_table_cart.sql once before deploying. The first dish reserves the table for the guest cookie. Each cart quantity change renews the 10-minute hold. Removing the last dish releases it. Review the order in the same page, then confirm with Place order. Checkout atomically replaces the cart hold with the existing dining session lock, which has no cart timeout. Payment or cancellation of the last active order releases that session. Online pickup and delivery use a separate cart.
