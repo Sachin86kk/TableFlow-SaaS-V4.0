@@ -1,0 +1,89 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync,readdirSync} from "node:fs";
+import {PGlite} from "@electric-sql/pglite";
+import {build} from "esbuild";
+import {seal,totp,newSecret} from "../src/mfa.js";
+import {randomToken,digest,hashPassword} from "../src/security.js";
+
+// Exercise the Worker against the migrated Postgres schema using the runtime role.
+test("restaurant enrollment, one-code login, isolated menus, staff and owner recovery",async t=>{
+  const db=new PGlite();
+  t.after(()=>db.close());
+  await db.exec("CREATE ROLE tf_runtime");
+  for(const file of readdirSync("db").filter(x=>x.endsWith(".sql")).sort())
+    await db.exec(readFileSync("db/"+file,"utf8"));
+  const env={DATABASE_URL:"test",MFA_KEY:randomToken()};
+  const id=crypto.randomUUID(),adminKey=newSecret(),adminToken=randomToken();
+  await db.query("INSERT INTO tf.accounts(id,email,password_hash,role,mfa_cipher) VALUES($1,'hq@example.org',$2,'SUPER_ADMIN',$3)",
+    [id,await hashPassword(randomToken()),await seal(adminKey,env,id)]);
+  await db.query("INSERT INTO tf.sessions(token_hash,account_id,expires_at) VALUES($1,$2,now()+interval '1 hour')",[await digest(adminToken),id]);
+  await db.exec("SET ROLE tf_runtime");
+  const sql=(strings,...args)=>{
+    const run=async tx=>(await tx.query(strings.reduce((s,x,i)=>s+"$"+i+x),args)).rows;
+    return {run,then:(resolve,reject)=>run(db).then(resolve,reject)};
+  };
+  sql.transaction=queries=>db.transaction(async tx=>{
+    const rows=[];
+    for(const q of queries)rows.push(await q.run(tx));
+    return rows;
+  });
+  const bundle=await build({entryPoints:["src/worker.js"],bundle:true,write:false,format:"cjs",platform:"node",
+    external:["@neondatabase/serverless","cloudflare:workers"]});
+  const mod={exports:{}};
+  new Function("module","require",bundle.outputFiles[0].text)(mod,key=>key==="cloudflare:workers"?{DurableObject:class{}}:{neon:()=>sql});
+  const worker=mod.exports.default;
+  const origin="https://example.org",hq="/super-admin",cookie="__Host-tf_session="+adminToken;
+  async function api(path,body,portal=hq,session=cookie,status=200,method=body?"POST":"GET"){
+    const req=new Request(origin+"/api/"+path,{method,headers:{"Content-Type":"application/json",Origin:origin,Cookie:session,"X-TableFlow-Portal":portal},body:body?JSON.stringify(body):undefined});
+    const res=await worker.fetch(req,env,{});
+    const data=await res.json();
+    assert.equal(res.status,status,path+" "+JSON.stringify(data.error));
+    return {...data,cookie:res.headers.get("Set-Cookie")?.split(";")[0]};
+  }
+  function decode(s){
+    const bits=Array.from(s,c=>"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5,"0")).join("");
+    return Uint8Array.from(bits.match(/.{8}/g),b=>parseInt(b,2));
+  }
+  const step=Math.floor(Date.now()/30000);
+  t.mock.method(Date,"now",()=>step*30000);
+  async function enroll(input,portal=hq,session=cookie){
+    const result=await api("enroll/start",input,portal,session);
+    const key=decode(result.secret);
+    const confirm={...input,challenge:result.challenge,expires:result.expires,otp:await totp(key,step-1)};
+    await api("enroll/confirm",{...confirm,otp:""},portal,session,400);
+    const account=await api("enroll/confirm",confirm,portal,session,input.reset?200:201);
+    return {...account,key};
+  }
+  const restaurant=slug=>enroll({name:slug,slug,email:slug+"@example.org",plan:"STARTER"});
+  const a=await restaurant("alpha"),b=await restaurant("bravo");
+  const home="/r/alpha/admin",other="/r/bravo/admin",kitchen="/r/alpha/kitchen";
+  const login=async (key,portal,account,status=200)=>api("login",{otp:await totp(key,step),portal,account},portal,"",status);
+  const first=(await login(a.key,home)).cookie;
+  await login(a.key,home,null,401);
+  const second=(await login(b.key,other)).cookie;
+  await api("me",null,other,first,403);
+  assert.equal((await api("me",null,kitchen,first)).role,"KITCHEN");
+  for(const panel of ["pos","waiter"])assert.equal((await api("me",null,"/r/alpha/"+panel,first)).role,panel.toUpperCase());
+  const dish=await api("menu",{name:"Dosa",price_paise:10000},home,first,201);
+  await api("menu",{id:dish.id,name:"Masala dosa",price_paise:12000,prep_minutes:12},home,first,200,"PATCH");
+  await api("menu",{id:dish.id,available:false},other,second,404,"PATCH");
+  assert.equal((await api("public/restaurant?slug=alpha")).menu[0].name,"Masala dosa");
+  assert.equal((await api("public/restaurant?slug=bravo")).menu.length,0);
+  const staff=await enroll({email:"cook@example.org",role:"KITCHEN"},home,first);
+  await login(staff.key,home,staff.account,401);
+  const cook=(await login(staff.key,kitchen,staff.account)).cookie;
+  await api("menu",{name:"Hidden",price_paise:10},kitchen,cook,403);
+  await api("enroll/start",{reset:true,id:b.account},home,first,403);
+  await api("enroll/start",{reset:true,id:a.account,actorOtp:""},hq,cookie,401);
+  const reset={reset:true,id:a.account,actorOtp:await totp(adminKey,step)};
+  const setup=await api("enroll/start",reset);
+  await api("me",null,home,first,401);
+  await login(a.key,home,null,401);
+  const key=decode(setup.secret);
+  const confirm={reset:true,id:a.account,challenge:setup.challenge,expires:setup.expires,otp:await totp(key,step-1)};
+  await api("enroll/confirm",confirm);
+  await api("enroll/confirm",confirm,hq,cookie,409);
+  await login(key,home);
+  await api("me",null,other,second);
+});
