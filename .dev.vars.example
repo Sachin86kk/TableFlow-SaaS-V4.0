@@ -1,1 +1,10 @@
 DATABASE_URL=postgresql://REPLACE_WITH_RESTRICTED_RUNTIME_ROLE
+PREVIEW_MODE=true
+# Generate 32 random bytes encoded as 64 hex characters; never commit the actual value.
+MFA_KEY=
+RESEND_API_KEY=
+EMAIL_FROM=
+SUBSCRIPTIONS_ENABLED=false
+RAZORPAY_KEY_ID=
+RAZORPAY_KEY_SECRET=
+RAZORPAY_WEBHOOK_SECRET=
