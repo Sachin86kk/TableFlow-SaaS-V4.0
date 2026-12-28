@@ -1,4 +1,4 @@
-import icons from "./ui/icons.js";
+import icons from "./ui/icons.js?v=47";
 function icon(name,parent,size=20){
   const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");
   for(const [k,v] of Object.entries({width:size,height:size,viewBox:"0 0 24 24",stroke:"currentColor",fill:"none","stroke-width":1.8,"stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":true}))svg.setAttribute(k,v);
@@ -9,19 +9,19 @@ function icon(name,parent,size=20){
   }
   parent.append(svg);return svg;
 }
-const navIcons={"Platform overview":"LayoutGrid",Restaurants:"Store",Overview:"LayoutGrid",Menu:"BookOpen",Inventory:"Package",Tables:"Table2",Orders:"ClipboardList",Kitchen:"ChefHat",Service:"ConciergeBell",POS:"ReceiptText",Offers:"Percent",Reports:"ChartColumn",Settings:"Settings",Staff:"Users",Subscription:"CreditCard",Security:"ShieldCheck"};
+const navIcons={Website:"Globe","Platform overview":"LayoutGrid",Restaurants:"Store",Overview:"LayoutGrid",Menu:"BookOpen",Inventory:"Package",Tables:"Table2",Orders:"ClipboardList",Kitchen:"ChefHat",Service:"ConciergeBell",POS:"ReceiptText",Offers:"Percent",Reports:"ChartColumn",Settings:"Settings",Staff:"Users",Subscription:"CreditCard",Security:"ShieldCheck"};
 function wordmark(parent){
   const mark=el("div",undefined,parent);mark.className="wordmark";
   icon("ConciergeBell",mark,24);el("strong","TableFlow",mark);return mark;
 }
-function restaurantHome(r){
+function teamHome(r){
   document.body.dataset.view="restaurant-home";app.replaceChildren();
   const home=el("div");home.className="home";
   const head=el("div",undefined,home);head.className="mast";wordmark(head);
-  const note=el("div",undefined,head);icon("QrCode",note);el("span","Scan your table QR to order",note);
+  linkTo(head,"Restaurant website","/r/"+slug,"ArrowLeft");
   const hero=el("div",undefined,home);hero.className="welcome";
   const intro=el("div",undefined,hero);
-  el("small","WELCOME TO",intro);
+  el("small","TEAM ACCESS",intro);
   el("h1",r.name,intro);
   const stamp=el("div",undefined,intro);stamp.className="ornament";icon("Utensils",stamp,22);
   const row=el("div",undefined,home);row.className="row";
@@ -29,12 +29,12 @@ function restaurantHome(r){
   const secure=el("span",undefined,row);icon("LockKeyhole",secure,15);secure.append("Team access");
   const cards=el("nav",undefined,home);cards.className="portals";
   for(const [key,title,desc,glyph] of [
-    ["admin","Restaurant admin","Menu, tables & reports","Store"],
+    ["admin","Admin","Menu, POS, tables & reports","Store"],
     ["kitchen","Kitchen","Tickets & preparation","ChefHat"],
     ["waiter","Waiter","Table service & requests","ConciergeBell"],
-    ["pos","POS & billing","Invoices & payments","ReceiptText"]
+
   ]){
-    const link=el("a",undefined,cards);link.href="/r/"+r.slug+"/"+key;
+    const link=el("a",undefined,cards);link.dataset.role=key;link.href="/r/"+r.slug+"/"+key;
     icon(glyph,el("span",undefined,link),27);icon("ArrowUpRight",link,21);
     el("h3",title,link);el("p",desc,link);
   }
@@ -53,23 +53,23 @@ function login(){
   el("h1",platform?"One home for your restaurants.":brand,picture);
   const panel=el("div",undefined,frame);panel.className="login-panel";
   if(!platform){
-    const back=el("a",undefined,panel);back.href="/r/"+slug;icon("ArrowLeft",back,16);back.append("All workspaces");
+    const back=el("a",undefined,panel);back.href="/r/"+slug+"/team";icon("ArrowLeft",back,16);back.append("All workspaces");
   }
-  const s=section(panel,platform?"Super Admin sign in":(portal==="pos"?"POS":titleCase(portal))+" sign in");
+  const s=section(panel,platform?"Super Admin sign in":titleCase(portal)+" sign in");
   const fields=platform?[["email","Email address","email"],["password","Password","password"]]:[];
   el("p",platform?"Use your platform account and authenticator.":staffId?"Use your personal Google Authenticator code.":"Enter the owner code or open your personal staff link.",s);
   const f=form(s,[...fields,["otp","Google Authenticator code","text"]],b=>signIn({...b,account:staffId}),"Sign in");
-  const otp=f.elements.otp;
-  Object.assign(otp,{inputMode:"numeric",maxLength:6,pattern:"[0-9]{6}",autocomplete:"one-time-code",placeholder:"000000"});
-  otp.oninput=()=>{otp.value=otp.value.replace(/\D/g,"").slice(0,6)};
+  digitBoxes(f,true);
+
   if(platform)btn("Set up first Super Admin",()=>setupAdmin(s),s).className="quiet";
 }
+const tabLabel=t=>({POS:"POS & Billing",Tables:"Tables & QR",Offers:"Discounts",Service:"Service calls"})[t]||t;
 function sidebar(shell,top){
   const side=el("aside",undefined,shell);side.className="sidebar";shell.prepend(side);
   wordmark(side);
   const identity=el("div",undefined,side);identity.className="identity";
   el("strong",platform?"Super Admin":current.name,identity);
-  el("small",platform?"Platform management":portal==="pos"?"POS":titleCase(portal)+" workspace",identity);
+  el("small",platform?"Platform management":titleCase(portal)+" workspace",identity);
   const nav=el("nav",undefined,side);nav.setAttribute("aria-label","Workspace");
   const drawer=el("dialog",undefined,shell);drawer.className="drawer";drawer.setAttribute("aria-label","Navigation");
   const close=btn("Close",()=>drawer.close(),side);close.className="dismiss";icon("X",close,18);
@@ -79,7 +79,7 @@ function sidebar(shell,top){
   trigger.setAttribute("aria-label","Open navigation");trigger.className="trigger";icon("Menu",trigger,22);
   for(const t of tabs()){
     const b=btn("",async()=>{if(drawer.open)drawer.close();tab=t;await workspace()},nav);
-    icon(navIcons[t],b,19);b.append(t);
+    icon(navIcons[t],b,19);el("span",tabLabel(t),b);
     if(t===tab){b.className="selected";b.setAttribute("aria-current","page")}
   }
   const account=el("div",undefined,side);account.className="account";
@@ -93,14 +93,147 @@ function locked(){
   el("h2","Table already booked",s);el("p","Another device is using this table. Continue on that device or ask your waiter for help.",s);
   btn("Check again",guest,s);
 }
+function linkTo(parent,text,href,glyph){
+  const a=el("a",undefined,parent);a.href=href;
+  if(glyph)icon(glyph,a,18);a.append(text);return a;
+}
+function digitBoxes(f,automatic=false){
+  const input=f.elements.otp||f.elements.actorOtp;
+  const wrap=document.createElement("span");wrap.className="code-boxes";
+  input.replaceWith(wrap);wrap.append(input);
+  Object.assign(input,{inputMode:"numeric",maxLength:6,pattern:"[0-9]{6}",autocomplete:"one-time-code"});
+  const cells=Array.from({length:6},()=>{const cell=el("span","",wrap);cell.setAttribute("aria-hidden","true");return cell});
+  const error=f.querySelector(".error");error.setAttribute("role","alert");
+  function draw(){
+    const value=input.value;
+    cells.forEach((cell,i)=>{
+      if(cell.textContent!==(value[i]||"")){
+        cell.textContent=value[i]||"";
+        if(value[i]&&!matchMedia("(prefers-reduced-motion: reduce)").matches)
+          cell.animate([{transform:"scale(.88)"},{transform:"scale(1.06)"},{transform:"scale(1)"}],{duration:190});
+      }
+      cell.classList.toggle("cursor",i===Math.min(input.selectionStart??value.length,5));
+    });
+  }
+  const submit=f.querySelector('[type=submit]');
+  function update(){
+    const clean=input.value.replace(/\D/g,"").slice(0,6);
+    if(clean!==input.value)input.value=clean;
+    draw();
+    if(automatic&&clean.length===6&&!submit.disabled&&f.checkValidity())f.requestSubmit();
+  }
+  input.oninput=update;
+  input.onpaste=e=>{
+    const digits=e.clipboardData.getData("text").replace(/\D/g,"");
+    if(digits.length===6){e.preventDefault();input.value=digits;update()}
+  };
+  input.onclick=e=>{
+    const box=wrap.getBoundingClientRect(),at=Math.min(input.value.length,Math.floor(6*(e.clientX-box.left)/box.width));
+    if(at>=0)input.setSelectionRange(at,at+1);draw();
+  };
+  input.onkeyup=input.onfocus=draw;
+  if(automatic){
+    const send=f.onsubmit;
+    f.onsubmit=async e=>{
+      e.preventDefault();if(submit.disabled)return;
+      input.readOnly=true;wrap.classList.add("checking");submit.textContent="Verifying…";
+      try{await send(e)}finally{
+        input.readOnly=false;wrap.classList.remove("checking");submit.textContent="Sign in";
+        if(error.textContent){input.value="";input.focus();draw();
+          if(!matchMedia("(prefers-reduced-motion: reduce)").matches)wrap.animate([{transform:"translateX(-5px)"},{transform:"translateX(5px)"},{transform:"none"}],{duration:220});
+        }
+      }
+    };
+    if(!platform)input.focus({preventScroll:true});
+  }
+  draw();
+}
+async function scanTable(){
+  const d=dialog("Scan your table QR"),msg=el("p","Point your camera at the code on your table.",d);
+  let stream,timer;
+  function stop(){clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop())}
+  d.addEventListener("close",stop);window.addEventListener("pagehide",stop,{once:true});
+  try{
+    const {default:decode}=await import("/scan.js");
+    if(!d.open)return;
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
+    if(!d.open){stop();return}
+    const video=el("video",undefined,d);
+    video.muted=true;video.playsInline=true;video.srcObject=stream;await video.play();
+    const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d",{willReadFrequently:true});
+    function watch(){
+      if(!d.open){stop();return}
+      if(video.videoWidth&&video.videoHeight){
+        const w=canvas.width=Math.min(680,video.videoWidth);
+        const h=canvas.height=Math.round(w*video.videoHeight/video.videoWidth);
+        ctx.drawImage(video,0,0,w,h);
+        const code=decode(ctx.getImageData(0,0,w,h).data,w,h);
+        if(code){
+          try{
+            const url=new URL(code.data),token=url.searchParams.get("table");
+            if(url.origin===location.origin&&url.pathname==="/r/"+slug&&/^[a-f0-9]{64}$/.test(token)){
+              stop();d.close();location.assign("/r/"+slug+"?table="+token);return;
+            }
+          }catch{}
+          msg.textContent="Use a table QR from this restaurant.";
+        }
+      }
+      timer=setTimeout(watch,220);
+    }
+    watch();
+  }catch{stop();msg.textContent="Open your phone’s camera and scan the QR code on your table to order."}
+}
+function publicSite(r){
+  const w=r.website||{},base="/r/"+slug;
+  document.body.dataset.view="site";app.replaceChildren();
+  const site=el("div");site.className="site";site.dataset.palette=w.theme||"Forest";
+  const header=el("div",undefined,site);header.className="site-header";
+  const logo=linkTo(header,r.name,base,"Utensils");logo.className="site-logo";
+  const nav=el("nav",undefined,header);
+  linkTo(nav,"Visit us","#visit");
+  linkTo(nav,"Team sign in",base+"/team","LockKeyhole");
+  const cover=el("div",undefined,site);cover.className="cover";
+  const photo=el("img",undefined,cover);photo.alt="";photo.src=w.cover==="Kitchen"?"/kitchen.webp":"/dining.webp";
+  const text=el("div",undefined,cover);
+  el("small","WELCOME TO",text);el("h1",r.name,text);
+  el("p",w.tagline||"Take a seat. Order from your table and follow every dish from kitchen to table.",text);
+  const scan=btn("Scan table QR",scanTable,text);scan.prepend(icon("ScanLine",scan,21));
+  if(w.phone)linkTo(text,"Call us","tel:"+w.phone.replace(/[^+0-9]/g,""),"Phone");
+  const visit=el("div",undefined,site);visit.id="visit";
+  if(w.about){el("h2","Our story",visit);el("p",w.about,visit)}
+  const details=el("div",undefined,visit);details.className="visit-grid";
+  const info=(glyph,title,value)=>{
+    const box=el("div",undefined,details);icon(glyph,box,25);el("h3",title,box);el("p",value,box);return box;
+  };
+  if(w.address)linkTo(info("MapPin","Find us",w.address),"Get directions","https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(r.name+" "+w.address),"ArrowUpRight");
+  if(w.hours)info("Clock","Opening hours",w.hours);
+  if(w.phone)linkTo(info("Phone","Contact us","Call the restaurant directly."),w.phone,"tel:"+w.phone.replace(/[^+0-9]/g,""));
+  if(!details.children.length){
+    info("QrCode","Scan at your table","Use the QR on your table to open the menu.");
+    info("CookingPot","Order together","Add dishes for everyone from the same phone.");
+    info("ConciergeBell","Table service","Follow your order, call a waiter or request the bill.");
+  }
+  const footer=el("div",undefined,site);footer.className="site-footer";el("strong",r.name,footer);linkTo(footer,"Team sign in",base+"/team","LockKeyhole");
+}
+async function editSite(body){
+  const w=await api("/website"),s=section(body,"Your restaurant website");
+  el("p","Changes are public as soon as you save. Your menu stays behind the table QR.",s);
+  const link=linkTo(s,"Open website","/r/"+slug,"ExternalLink");link.target="_blank";link.rel="noopener";
+  btn("Copy link",async()=>{await navigator.clipboard.writeText(link.href);notice("Website link copied")},s).className="quiet";
+  const f=form(s,[["tagline","Welcome message","text",w.tagline],["about","Our story","text",w.about],["hours","Opening hours","text",w.hours],["address","Address","text",w.address],["phone","Public phone","tel",w.phone]].map(row=>[...row,[],true]).concat([
+    ["theme","Colour palette","select",w.theme,["Forest","Spice","Midnight"]],["cover","Cover image","select",w.cover,["Dining room","Kitchen"]]
+  ]),async b=>{await api("/website",b,"PATCH");notice("Website updated")},"Save website");
+  for(const [field,length] of Object.entries({tagline:90,about:480,hours:140,address:240,phone:25}))f.elements[field].maxLength=length;
+}
+
 const app=document.querySelector("#app"), money=n=>"₹"+(Number(n||0)/100).toFixed(2);
-const qr=new URL(location.href).searchParams.get("table"), path=location.pathname.replace(/\/$/,"")||"/",route=path.match(/^\/r\/([a-z0-9][a-z0-9-]{2,39})(?:\/(admin|kitchen|waiter|pos))?$/),slug=route?.[1],portal=route?.[2],platform=path==="/super-admin";let brand="TableFlow",sound=false,seenAlerts=null;document.body.dataset.theme=platform?"platform":"restaurant";document.body.dataset.workspace=qr?"guest":portal||"home";const titleCase=s=>s.charAt(0).toUpperCase()+s.slice(1);
+const qr=new URL(location.href).searchParams.get("table"), path=location.pathname.replace(/\/$/,"")||"/",route=path.match(/^\/r\/([a-z0-9][a-z0-9-]{2,39})(?:\/(admin|kitchen|waiter|team))?$/),slug=route?.[1],portal=route?.[2],platform=path==="/super-admin";let brand="TableFlow",sound=false,seenAlerts=null;document.body.dataset.theme=platform?"platform":"restaurant";document.body.dataset.workspace=qr?"guest":portal||"home";const titleCase=s=>s.charAt(0).toUpperCase()+s.slice(1);
 let socket=null;let current=null,tab="",generation=0,timer=null,cart=new Map(),orderRequest=null,guestData=null;
 function el(tag,text,parent=app){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;parent.append(e);return e}
-function btn(text,fn,parent=app){const b=el("button",text,parent);b.type="button";b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){notice(e.message)}finally{b.disabled=false}};return b}
+function btn(text,fn,parent=app){const b=el("button",text,parent);if(/^(Add |Create |Register |New )/.test(text))b.prepend(icon("Plus",b,17));b.type="button";b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){notice(e.message)}finally{b.disabled=false}};return b}
 function notice(text){let n=document.querySelector("#notice");if(!n){n=el("div","",document.body);n.id="notice";n.setAttribute("role","status")}n.textContent=text;clearTimeout(n._t);n._t=setTimeout(()=>n.remove(),4500)}
 async function api(path,body,method){const r=await fetch("/api"+path,{method:method||(body===undefined?"GET":"POST"),headers:{"Content-Type":"application/json","X-TableFlow-Portal":location.pathname.replace(/\/$/,"")||"/"},cache:"no-store",...(body===undefined?{}:{body:JSON.stringify(body)})});let j;try{j=await r.json()}catch{const e=Error("API returned an unexpected response. Check the deployed Worker version.");e.status=r.status;throw e}if(!r.ok){if(qr&&path.endsWith("/order")&&(r.status===423||j.error==="Table already booked"))locked();const e=Error(j.error||"Request failed");e.status=r.status;throw e}return j}
-function form(parent,fields,action,label){const f=el("form",undefined,parent);for(const field of fields){const [name,title,type,value="",opts=[],optional=false]=field;const l=el("label",title,f),x=el(type==="select"?"select":"input",undefined,l);x.name=name;x.required=!optional;if(type==="select"){for(const v of opts){const o=el("option",typeof v==="string"?v:v.label,x);o.value=typeof v==="string"?v:v.value}}else{x.type=type;if(type==="number")x.step="any";if(type==="password"){x.minLength=12;x.maxLength=128;x.autocomplete=label==="Sign in"?"current-password":"new-password"}}x.value=value}const b=el("button",label,f);b.type="submit";const err=el("p","",f);err.className="error";f.onsubmit=async e=>{e.preventDefault();b.disabled=true;err.textContent="";try{await action(Object.fromEntries(new FormData(f)))}catch(e){err.textContent=e.message}finally{b.disabled=false}};return f}
+function form(parent,fields,action,label){const f=el("form",undefined,parent);for(const field of fields){const [name,title,type,value="",opts=[],optional=false]=field;const l=el("label",title,f),x=el(type==="select"?"select":"input",undefined,l);x.name=name;x.required=!optional;if(type==="select"){for(const v of opts){const o=el("option",typeof v==="string"?v:v.label,x);o.value=typeof v==="string"?v:v.value}}else{x.type=type;if(type==="number")x.step="any";if(type==="password"){x.minLength=12;x.maxLength=128;x.autocomplete=label==="Sign in"?"current-password":"new-password"}}x.value=value}const b=el("button",label,f);b.type="submit";if(/^(Add |Create )/.test(label))b.prepend(icon("Plus",b,17));const err=el("p","",f);err.className="error";f.onsubmit=async e=>{e.preventDefault();if(b.disabled)return;b.disabled=true;err.textContent="";try{await action(Object.fromEntries(new FormData(f)))}catch(e){err.textContent=e.message}finally{b.disabled=false}};if(label!=="Sign in"&&(f.elements.otp||f.elements.actorOtp))digitBoxes(f);return f}
 function section(parent,title){const s=el("section",undefined,parent);el("h2",title,s);return s}
 function line(parent,label,value){const r=el("div",undefined,parent);r.className="item";el("span",label,r);el("strong",value,r);return r}
 function clearTimer(){clearTimeout(timer);timer=null;if(socket){socket.onclose=null;socket.close();socket=null}}
@@ -133,7 +266,7 @@ function setupAdmin(s){
 function restaurantLogo(parent,name=brand){const logo=el("div",undefined,parent);logo.className="logo";icon("ConciergeBell",logo,24);el("strong",name,logo);el("span",".",logo).className="logo-dot";return logo}
 const staffId=new URL(location.href).searchParams.get("account");
 function staffLink(parent,a){
-  const url=location.origin+"/r/"+current.slug+"/"+a.role.toLowerCase()+"?account="+a.id;
+  const url=location.origin+"/r/"+current.slug+"/"+(a.role==="POS"?"admin":a.role.toLowerCase())+"?account="+a.id;
   const link=el("a","Personal sign-in link",parent);link.href=url;
   btn("Copy link",async()=>{await navigator.clipboard.writeText(url);notice("Staff link copied")},parent);
 }
@@ -166,9 +299,9 @@ async function enroll(data,d,actorOtp){
 function alertSound(message){if(!sound)return;try{const c=new AudioContext(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=660;g.gain.value=.07;o.start();o.stop(c.currentTime+.2);o.onended=()=>c.close()}catch{}if(portal==="kitchen"&&message&&"speechSynthesis" in window){const u=new SpeechSynthesisUtterance(message);u.lang="en-IN";speechSynthesis.speak(u)}}
 function trackAlerts(ids){const next=new Map(ids);if(seenAlerts){const fresh=[...next].filter(([id])=>!seenAlerts.has(id));if(fresh.length){const message=fresh.map(([,m])=>m).join(" · ");notice(message);alertSound(message)}}seenAlerts=next}
 const isAdmin=()=>["OWNER","ADMIN"].includes(current.role), isPos=()=>["OWNER","ADMIN","POS"].includes(current.role), isWait=()=>["OWNER","ADMIN","WAITER","POS"].includes(current.role);
-function tabs(){if(current.role==="SUPER_ADMIN")return ["Platform overview","Restaurants","Security"];if(current.role==="KITCHEN")return ["Kitchen","Security"];if(current.role==="WAITER")return ["Service","Orders","Tables","Security"];if(current.role==="POS")return ["POS","Orders","Service","Security"];return ["Overview","Menu","Inventory","Tables","Orders","Service","POS","Offers","Reports","Settings",...(current.role==="OWNER"?["Staff","Subscription"]:[]),"Security"]}
-async function boot(){clearTimer();if(qr){document.body.dataset.view="customer";if(!/^[a-f0-9]{64}$/.test(qr)){app.replaceChildren();el("p","Invalid table QR");return}await guest();return}if(slug){try{const r=await api("/public/restaurant?slug="+encodeURIComponent(slug));brand=r.name;document.title=brand+(portal?" | "+titleCase(portal):" | Team");if(!portal){restaurantHome(r);return}}catch(e){if(!portal){app.replaceChildren();el("h2",e.message);return}}}if(!portal&&!platform){document.body.dataset.view="landing";app.replaceChildren();const h=el("div",undefined,app);h.className="customer-hero";el("span","RESTAURANT MANAGEMENT",h).className="eyebrow";el("h1","TableFlow",h);el("p","Your digital dining experience, from table to kitchen.",h);el("p","Use the website or QR link provided by your restaurant.",h);return}try{current=await api("/me");if(staffId&&current.id!==staffId){login();return}if(!tabs().includes(tab))tab=tabs()[0];await workspace()}catch(e){if(e.status===401||e.status===403)login();else{app.replaceChildren();el("p",e.message);btn("Retry",boot)}}}
-async function workspace(){clearTimer();const gen=++generation;document.body.dataset.view="workspace";document.body.dataset.portal=platform?"platform":portal;app.replaceChildren();const shell=el("div",undefined,app);shell.className="workspace-shell";const main=el("div",undefined,shell);main.className="work-main";const top=el("div",undefined,main);top.className="work-top";sidebar(shell,top);const heading=el("div",undefined,top);el("small",platform?"PLATFORM MANAGEMENT":current.name,heading);el("h1",tab,heading);const user=el("div",undefined,top);if(!platform){const back=el("a","All workspaces",user);back.href="/r/"+slug;back.className="workspace-back";if(["kitchen","waiter"].includes(portal)){btn(sound?"Sound on":"Enable sound",()=>{sound=!sound;alertSound("");return workspace()},user)}if(portal==="kitchen")btn("Full screen",async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()},user)}const body=el("div",undefined,main);body.className="work-body";body.dataset.tab=tab;try{await renderTab(body)}catch(e){if(gen===generation)el("p",e.message,body)}if(["Overview","Kitchen","Orders","Service","POS","Tables"].includes(tab)&&gen===generation){const refresh=async()=>{if(gen!==generation)return;try{if(!document.hidden&&!body.contains(document.activeElement)&&!document.querySelector("dialog[open]")){const next=document.createElement("div");await renderTab(next);if(gen===generation)body.replaceChildren(...next.childNodes)}}catch{}if(gen===generation)timer=setTimeout(refresh,15000)};timer=setTimeout(refresh,15000);try{socket=new WebSocket((location.protocol==="https:"?"wss:":"ws:")+"//"+location.host+"/api/live?portal="+encodeURIComponent(path));socket.onmessage=()=>{if(gen===generation){clearTimeout(timer);timer=setTimeout(refresh,350)}};socket.onclose=()=>{socket=null}}catch{}}}
+function tabs(){if(current.role==="SUPER_ADMIN")return ["Platform overview","Restaurants","Security"];if(current.role==="KITCHEN")return ["Kitchen","Security"];if(current.role==="WAITER")return ["Service","Orders","Tables","Security"];if(current.role==="POS")return ["POS","Orders","Service","Security"];return ["Overview","Orders","POS","Tables","Menu","Offers","Inventory","Service","Website","Reports","Settings",...(current.role==="OWNER"?["Staff","Subscription"]:[]),"Security"]}
+async function boot(){clearTimer();if(qr){document.body.dataset.view="customer";if(!/^[a-f0-9]{64}$/.test(qr)){app.replaceChildren();el("p","Invalid table QR");return}await guest();return}if(slug){try{const r=await api("/public/restaurant?slug="+encodeURIComponent(slug));brand=r.name;document.title=brand+(portal?" | "+titleCase(portal):"");if(!portal){publicSite(r);return}if(portal==="team"){teamHome(r);return}}catch(e){app.replaceChildren();el("h2",e.message);return}}if(!portal&&!platform){document.body.dataset.view="landing";app.replaceChildren();const h=el("div",undefined,app);h.className="customer-hero";el("span","RESTAURANT MANAGEMENT",h).className="eyebrow";el("h1","TableFlow",h);el("p","Your digital dining experience, from table to kitchen.",h);el("p","Use the website or QR link provided by your restaurant.",h);return}try{current=await api("/me");if(staffId&&current.id!==staffId){login();return}if(!tab&&new URL(location.href).searchParams.get("tab")==="pos"&&tabs().includes("POS"))tab="POS";if(!tabs().includes(tab))tab=tabs()[0];await workspace()}catch(e){if(e.status===401||e.status===403)login();else{app.replaceChildren();el("p",e.message);btn("Retry",boot)}}}
+async function workspace(){clearTimer();const gen=++generation;document.body.dataset.view="workspace";document.body.dataset.portal=platform?"platform":portal;app.replaceChildren();const shell=el("div",undefined,app);shell.className="workspace-shell";const main=el("div",undefined,shell);main.className="work-main";const top=el("div",undefined,main);top.className="work-top";sidebar(shell,top);const heading=el("div",undefined,top);el("small",platform?"PLATFORM MANAGEMENT":current.name,heading);el("h1",tabLabel(tab),heading);const user=el("div",undefined,top);if(!platform){const back=el("a","All workspaces",user);back.href="/r/"+slug+"/team";back.className="workspace-back";if(["kitchen","waiter"].includes(portal)){btn(sound?"Sound on":"Enable sound",()=>{sound=!sound;alertSound("");return workspace()},user)}if(portal==="kitchen")btn("Full screen",async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()},user)}const body=el("div",undefined,main);body.className="work-body";body.dataset.tab=tab;try{await renderTab(body)}catch(e){if(gen===generation)el("p",e.message,body)}if(["Overview","Kitchen","Orders","Service","POS","Tables"].includes(tab)&&gen===generation){const refresh=async()=>{if(gen!==generation)return;try{if(!document.hidden&&!body.contains(document.activeElement)&&!document.querySelector("dialog[open]")){const next=document.createElement("div");await renderTab(next);if(gen===generation)body.replaceChildren(...next.childNodes)}}catch{}if(gen===generation)timer=setTimeout(refresh,15000)};timer=setTimeout(refresh,15000);try{socket=new WebSocket((location.protocol==="https:"?"wss:":"ws:")+"//"+location.host+"/api/live?portal="+encodeURIComponent(path));socket.onmessage=()=>{if(gen===generation){clearTimeout(timer);timer=setTimeout(refresh,350)}};socket.onclose=()=>{socket=null}}catch{}}}
 const refresh=()=>workspace();
 async function renderTab(body){if(tab==="Security"){const s=section(body,"Account security");line(s,"Google Authenticator","Enabled");if(!platform)el("p",current.role==="OWNER"?"Contact the Super Admin to replace your authenticator.":"Contact your restaurant owner to replace your authenticator.",s);return}
 if(tab==="Subscription"){const s=section(body,"Subscription"),v=await api("/subscription");line(s,"Plan",v.plan);line(s,"State",v.state);line(s,"Trial expires",v.trial_until||"—");line(s,"Paid until",v.paid_until||"—");if(!v.enabled)el("p","Online subscription payments are not enabled. Contact the platform owner.",s);for(const [plan,amount] of Object.entries(v.prices)){const row=line(s,plan,money(amount)+" / 30 days");if(v.enabled)btn("Pay securely",async()=>{const result=await api("/subscription",{plan});location.assign(result.url)},row)}for(const o of v.history)line(s,o.plan+" · "+o.status,money(o.amount));return}if(tab==="Platform overview"){const rs=await api("/platform/restaurants");const grid=el("div",undefined,body);grid.className="metric-grid";for(const [label,n] of [["Restaurants",rs.length],["Active",rs.filter(r=>r.state==="ACTIVE").length],["Trial",rs.filter(r=>r.state==="TRIAL").length],["Suspended",rs.filter(r=>r.state==="SUSPENDED").length]]){const x=section(grid,label);icon(({Restaurants:"Store",Active:"CircleCheck",Trial:"Clock",Suspended:"Pause"})[label],x);el("strong",String(n),x).className="metric"}const s=section(body,"Recent restaurants");
@@ -186,7 +319,12 @@ const directory=el("div",undefined,s);directory.className="directory";
 const empty=el("p","No matching restaurants",s);empty.hidden=true;
 filter.oninput=()=>{let shown=0;for(const c of directory.children){c.hidden=!c.dataset.search.includes(filter.value.trim().toLowerCase());if(!c.hidden)shown++}empty.hidden=shown>0||!list.length};
 if(!list.length)el("p","No restaurants registered yet.",s);for(const r of list){const x=section(directory,r.name);x.className="restaurant-card";x.dataset.search=[r.name,r.slug,r.owner_email].join(" ").toLowerCase();line(x,"Owner",r.owner_email||"Not assigned");line(x,"Subscription",r.plan+" · "+r.state);line(x,"Active accounts",String(r.active_staff));line(x,"Trial ends",new Date(r.trial_until).toLocaleDateString());if(r.owner_id)btn(r.owner_enrolled?"Replace owner authenticator":"Set up owner authenticator",()=>recover(r.owner_id,r.name+" · "+r.owner_email,r.owner_enrolled),x);btn("Website & team links",()=>portalLinks(r),x);btn("Manage subscription",()=>{const d=dialog(r.name);form(d,[["plan","Plan","select",r.plan,["STARTER","PRO","BUSINESS"]],["state","State","select",r.state,["TRIAL","ACTIVE","SUSPENDED"]]],async b=>{await api("/platform/restaurants",{id:r.id,...b},"PATCH");d.close();await refresh()},"Save changes")},x)}return}
-if(tab==="Overview"){const [tables,orders,calls,inventory]=await Promise.all([api("/tables"),api("/orders"),api("/calls"),api("/inventory")]);const grid=el("div",undefined,body);grid.className="metric-grid";for(const [label,n,sub] of [["Active order value",money(orders.filter(o=>o.status!=="CANCELLED").reduce((n,o)=>n+Number(o.total_paise),0)),"Open dining sessions"],["Active orders",orders.filter(o=>!["SERVED","CANCELLED"].includes(o.status)).length,"In kitchen / ready"],["Service requests",calls.length,"Awaiting attention"],["Low stock",inventory.filter(i=>i.stock!==null&&i.stock<=5).length,"Items at 5 or fewer"]]){const x=section(grid,label);x.className="card stat";icon(({"Active order value":"CircleDollarSign","Active orders":"ClipboardList","Service requests":"ConciergeBell","Low stock":"TriangleAlert"})[label],x);el("strong",String(n),x).className="metric";el("small",sub,x)}const s=section(body,"Live table floor"),floor=el("div",undefined,s);floor.className="grid";if(!tables.length)el("p","Add a table to create its ordering QR.",floor);for(const t of tables){const c=section(floor,t.label);icon(t.session_id?"LockKeyhole":"Table2",c,18);c.className="card tabletile";el("span",t.session_id?"Locked":"Available",c).className="pill "+(t.session_id?"preparing":"ready");if(t.session_id)el("p",money(t.subtotal),c)}btn("Manage tables →",async()=>{tab="Tables";await workspace()},s);return}
+if(tab==="Overview"){const [tables,orders,calls,inventory]=await Promise.all([api("/tables"),api("/orders"),api("/calls"),api("/inventory")]);const grid=el("div",undefined,body);grid.className="metric-grid";for(const [label,n,sub] of [["Active order value",money(orders.filter(o=>o.status!=="CANCELLED").reduce((n,o)=>n+Number(o.total_paise),0)),"Open dining sessions"],["Active orders",orders.filter(o=>!["SERVED","CANCELLED"].includes(o.status)).length,"In kitchen / ready"],["Service requests",calls.length,"Awaiting attention"],["Low stock",inventory.filter(i=>i.stock!==null&&i.stock<=5).length,"Items at 5 or fewer"]]){const x=section(grid,label);x.className="card stat";icon(({"Active order value":"CircleDollarSign","Active orders":"ClipboardList","Service requests":"ConciergeBell","Low stock":"TriangleAlert"})[label],x);el("strong",String(n),x).className="metric";el("small",sub,x)}const actions=el("div",undefined,body);actions.className="quick";
+for(const [to,label,glyph] of [["Menu","Add dish","CirclePlus"],["POS","POS & Billing","ReceiptText"],["Website","Website","Globe"]]){
+ const open=btn("",async()=>{tab=to;await workspace();if(to==="Menu")document.querySelector('.work-body input[name=name]')?.focus()},actions);
+ icon(glyph,open,18);open.append(label);
+}
+const s=section(body,"Live table floor"),floor=el("div",undefined,s);floor.className="grid";if(!tables.length)el("p","Add a table to create its ordering QR.",floor);for(const t of tables){const c=section(floor,t.label);icon(t.session_id?"LockKeyhole":"Table2",c,18);c.className="card tabletile";el("span",t.session_id?"Locked":"Available",c).className="pill "+(t.session_id?"preparing":"ready");if(t.session_id)el("p",money(t.subtotal),c)}btn("Manage tables →",async()=>{tab="Tables";await workspace()},s);return}
 if(tab==="Menu"){const s=section(body,"Menu management");el("p","Only this restaurant’s menu is updated. Hidden dishes stay off the customer menu.",s);for(const i of await api("/menu")){const x=line(s,i.name,money(i.price_paise)+(i.available?" · Available":" · Hidden"));btn("Edit dish",()=>{
   const d=dialog("Edit dish");
   form(d,[["name","Dish name","text",i.name],["price","Price (₹)","number",i.price_paise/100],["prep","Preparation time (minutes)","number",i.prep_minutes]],async b=>{
@@ -208,13 +346,14 @@ for(const t of tables){
  },s);
  s.insertBefore(add,room);
 }return}
-if(tab==="Kitchen"||tab==="Orders"){const s=section(body,tab==="Kitchen"?"Kitchen queue":"Active orders");const orders=await api("/orders");if(portal==="kitchen")trackAlerts(orders.filter(o=>o.status==="RECEIVED").map(o=>[o.id,o.label+" · New order"]));if(portal==="waiter")trackAlerts(orders.filter(o=>o.status==="READY").map(o=>[o.id,o.label+" · Ready to serve"]));const lanes=el("div",undefined,s);lanes.className="lanes";for(const state of ["RECEIVED","PREPARING","READY",...(tab==="Orders"?["SERVED","CANCELLED"]:[])]){const lane=section(lanes,(state==="RECEIVED"?"Upcoming":titleCase(state.toLowerCase()))+" · "+orders.filter(o=>o.status===state).length);lane.className="lane";if(!orders.some(o=>o.status===state))el("p","No orders",lane);for(const o of orders.filter(o=>o.status===state)){const x=section(lane,o.label);x.className="ticket";el("span","Order #"+o.id.slice(0,8),x).className="ticket-order";el("span",state,x).className="pill "+state.toLowerCase();el("small",o.parent_id?"Sub-order · "+o.source:o.source,x);for(const i of o.items)el("p",i.qty+" × "+i.name+(i.note?" · "+i.note:""),x);const kitchen=["OWNER","ADMIN","KITCHEN"].includes(current.role);const next={RECEIVED:"PREPARING",PREPARING:"READY",READY:"SERVED"}[state];if(next&&((next==="SERVED"&&isWait())||(next!=="SERVED"&&kitchen)))btn(next==="PREPARING"?"Start preparation":next==="READY"?"Mark ready":"Mark served",async()=>{await api("/orders",{id:o.id,expected:state,next},"PATCH");await refresh()},x);if(state==="RECEIVED"&&kitchen)btn("Cancel",async()=>{if(confirm("Cancel this order?")){await api("/orders",{id:o.id,expected:state,next:"CANCELLED"},"PATCH");await refresh()}},x)}}return}
-if(tab==="Service"){const s=section(body,"Waiter and bill requests");const calls=await api("/calls");if(portal==="waiter")trackAlerts(calls.map(c=>[c.id,c.label+" · "+c.kind+" requested"]));if(!calls.length)el("p","No pending service requests.",s).className="empty";for(const c of calls){const x=line(s,c.label,c.kind);btn("Resolve",async()=>{await api("/calls",{id:c.id},"PATCH");await refresh()},x)}return}
+if(tab==="Kitchen"||tab==="Orders"){const s=section(body,tab==="Kitchen"?"Kitchen queue":"Active orders");const orders=await api("/orders");if(portal==="kitchen")trackAlerts(orders.filter(o=>o.status==="RECEIVED").map(o=>[o.id,o.label+" · New order"]));if(portal==="waiter")trackAlerts(orders.filter(o=>o.status==="READY").map(o=>[o.id,o.label+" · Ready to serve"]));const lanes=el("div",undefined,s);lanes.className="lanes";for(const state of ["RECEIVED","PREPARING","READY",...(tab==="Orders"?["SERVED","CANCELLED"]:[])]){const lane=section(lanes,(state==="RECEIVED"?"Upcoming":titleCase(state.toLowerCase()))+" · "+orders.filter(o=>o.status===state).length);lane.className="lane";lane.dataset.state=state;if(!orders.some(o=>o.status===state))el("p","No orders",lane);for(const o of orders.filter(o=>o.status===state)){const x=section(lane,o.label);x.className="ticket";el("span","Order #"+o.id.slice(0,8),x).className="ticket-order";el("span",state,x).className="pill "+state.toLowerCase();el("small",o.parent_id?"Sub-order · "+o.source:o.source,x);for(const i of o.items)el("p",i.qty+" × "+i.name+(i.note?" · "+i.note:""),x);const kitchen=["OWNER","ADMIN","KITCHEN"].includes(current.role);const next={RECEIVED:"PREPARING",PREPARING:"READY",READY:"SERVED"}[state];if(next&&((next==="SERVED"&&isWait())||(next!=="SERVED"&&kitchen)))btn(next==="PREPARING"?"Start preparation":next==="READY"?"Mark ready":"Mark served",async()=>{await api("/orders",{id:o.id,expected:state,next},"PATCH");await refresh()},x);if(state==="RECEIVED"&&kitchen)btn("Cancel",async()=>{if(confirm("Cancel this order?")){await api("/orders",{id:o.id,expected:state,next:"CANCELLED"},"PATCH");await refresh()}},x)}}return}
+if(tab==="Service"){const s=section(body,"Waiter and bill requests");const calls=await api("/calls");if(portal==="waiter")trackAlerts(calls.map(c=>[c.id,c.label+" · "+c.kind+" requested"]));if(!calls.length){const empty=el("div",undefined,s);empty.className="empty";icon("ConciergeBell",empty,40);el("h3","All caught up",empty);el("p","New table requests will appear here.",empty)}for(const c of calls){const x=line(s,c.label,c.kind);btn("Resolve",async()=>{await api("/calls",{id:c.id},"PATCH");await refresh()},x)}return}
 if(tab==="Offers"){const s=section(body,"Discounts & vouchers");const edit=(p,o={})=>form(p,[["name","Offer name","text",o.name||""],["code","Voucher code (blank = public)","text",o.code||"",[],true],["percent","Discount %","number",o.bps?o.bps/100:""],["min","Minimum subtotal (₹)","number",(o.min_paise||0)/100],["active","Status","select",o.active===false?"Disabled":"Active",["Active","Disabled"]]],async b=>{await api("/offers",{...(o.id?{id:o.id}:{}),name:b.name,code:b.code,bps:Math.round(Number(b.percent)*100),min_paise:Math.round(Number(b.min)*100),active:b.active==="Active"},o.id?"PATCH":"POST");await refresh()},"Save offer");for(const o of await api("/offers"))edit(section(s,o.name),o);edit(section(s,"New offer"));return}
+if(tab==="Website")return editSite(body);
 if(tab==="Settings"){const s=section(body,"Billing settings"),v=await api("/settings");form(s,[["tax","Configured GST %","number",v.tax_bps/100],["gstin","GSTIN","text",v.gstin,[],true],["upi","UPI ID","text",v.upi_id,[],true]],async b=>{await api("/settings",{tax_bps:Math.round(Number(b.tax)*100),gstin:b.gstin,upi_id:b.upi},"PATCH");notice("Settings saved")},"Save");return}
-if(tab==="Staff"){const s=section(body,"Staff accounts");for(const a of await api("/staff")){const x=line(s,a.email,a.role+" · "+(a.active?"Active":"Disabled"));if(a.role!=="OWNER"&&a.active){staffLink(x,a);btn(a.enrolled?"Replace authenticator":"Set up authenticator",()=>recover(a.id,a.email,a.enrolled),x)}if(a.role!=="OWNER")btn(a.active?"Disable":"Enable",async()=>{await api("/staff",{id:a.id,active:!a.active},"PATCH");await refresh()},x)}form(s,[["email","Staff email","email"],["role","Role","select","KITCHEN",["ADMIN","KITCHEN","WAITER","POS"]]],async b=>{const d=dialog("Set up staff");try{await enroll(b,d)}catch(e){d.close();throw e}},"Set up staff authenticator");return}
+if(tab==="Staff"){const s=section(body,"Staff accounts");for(const a of await api("/staff")){const x=line(s,a.email,a.role+" · "+(a.active?"Active":"Disabled"));if(a.role!=="OWNER"&&a.active){staffLink(x,a);btn(a.enrolled?"Replace authenticator":"Set up authenticator",()=>recover(a.id,a.email,a.enrolled),x)}if(a.role!=="OWNER")btn(a.active?"Disable":"Enable",async()=>{await api("/staff",{id:a.id,active:!a.active},"PATCH");await refresh()},x)}form(s,[["email","Staff email","email"],["role","Role","select","KITCHEN",["ADMIN","KITCHEN","WAITER"]]],async b=>{const d=dialog("Set up staff");try{await enroll(b,d)}catch(e){d.close();throw e}},"Set up staff authenticator");return}
 if(tab==="Reports"){const s=section(body,"Daily sales report");const day=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());const out=el("div",undefined,s);async function report(date){const r=await api("/report?date="+encodeURIComponent(date));out.replaceChildren();el("h2",r.date,out);line(out,"Orders",String(r.orders.length)+(r.truncated?"+":""));line(out,"Order value",money(r.order_value));line(out,"Actual collected",money(r.collected));for(const p of r.payments)line(out,p.method,money(p.amount));for(const o of r.orders)line(out,o.label+" · "+o.status+" · "+o.id.slice(0,8),money(o.total_paise));btn("Print / Save as PDF",()=>printSection(out),out)}form(s,[["date","Date","date",day]],b=>report(b.date),"View report");await report(day);return}}
-function portalLinks(r){const d=dialog(r.name+" · Website and portals");for(const [label,suffix] of [["Restaurant home",""],["Admin","/admin"],["Kitchen","/kitchen"],["Waiter","/waiter"],["POS","/pos"]]){const url=location.origin+"/r/"+r.slug+suffix,x=section(d,label),link=el("a",url,x);link.href=url;link.target="_blank";link.rel="noopener noreferrer";btn("Copy link",async()=>{await navigator.clipboard.writeText(url);notice("Link copied")},x)}}
+function portalLinks(r){const d=dialog(r.name+" · Website and portals");for(const [label,suffix] of [["Restaurant website",""],["Team access","/team"],["Admin","/admin"],["Kitchen","/kitchen"],["Waiter","/waiter"]]){const url=location.origin+"/r/"+r.slug+suffix,x=section(d,label),link=el("a",url,x);link.href=url;link.target="_blank";link.rel="noopener noreferrer";btn("Copy link",async()=>{await navigator.clipboard.writeText(url);notice("Link copied")},x)}}
 function onboard(){const d=dialog("Register restaurant"),f=form(d,[["name","Restaurant name","text"],["slug","Website address (auto generated)","text"],["email","Owner email","email"],["plan","Subscription plan","select","STARTER",["STARTER","PRO","BUSINESS"]]],async b=>{await enroll(b,d)},"Set up owner authenticator");let edited=false;f.elements.slug.oninput=()=>edited=true;f.elements.name.oninput=()=>{if(!edited)f.elements.slug.value=f.elements.name.value.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,40).replace(/-+$/g,"")};}
 function dialog(title){document.querySelector("dialog")?.remove();const d=el("dialog",undefined,document.body);el("h2",title,d);btn("Close",()=>d.close(),d);d.addEventListener("close",()=>d.remove());d.showModal();return d}
 async function printQR(label,url){const {default:QRCode}=await import("/qr.js");const d=dialog("Table QR · "+label);const canvas=el("canvas",undefined,d);await QRCode.toCanvas(canvas,url,{width:260,margin:3});el("p",url,d);btn("Print QR",()=>printSection(d),d)}

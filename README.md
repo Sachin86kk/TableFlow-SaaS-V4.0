@@ -3,7 +3,7 @@
 Cloudflare Workers + Neon PostgreSQL. Separate repository; no changes to V3.14. Implemented: platform-managed restaurant registration, 15-day trial, owner/staff login, role checks, tenant-scoped menu with PostgreSQL RLS, staff provisioning, platform restaurant listing and manual suspension/activation API, basic web workspace. This is not production-ready.
 
 ## Setup
-1. Create a NEW Neon project (do not use the V3 database). Create the tf_runtime role and run db/001 through db/006 in order as migration owner. Apply only missing migrations on existing databases. Create a separate runtime login role without ownership, superuser or BYPASSRLS and apply the documented grants. Confirm RLS using that role.
+1. Create a NEW Neon project (do not use the V3 database). Create the tf_runtime role and run db/001 through db/007 in order as migration owner. Apply only missing migrations on existing databases. Create a separate runtime login role without ownership, superuser or BYPASSRLS and apply the documented grants. Confirm RLS using that role.
 2. npm install; set DATABASE_URL in .dev.vars for local HTTPS testing, or use Cloudflare Worker secret DATABASE_URL. Never commit secrets. npm test and npm run check.
 3. Cloudflare dashboard > Workers & Pages > Create > import this GitHub repo; deploy command npm run deploy. No paid service required by the configuration. Set DATABASE_URL secret before enabling access. The deployment is not performed by committing this code.
 4. Configure Worker secrets DATABASE_URL (tf_runtime), MFA_KEY (stable, 64 random hex characters). Restaurant login uses only Google Authenticator. Keep MFA_KEY stable. Keep real values out of Git.
@@ -22,18 +22,24 @@ Open /super-admin → Set up first Super Admin. Enter the invited email and setu
 
 ## Restaurant access and recovery
 
-Deploy with the existing 001–006 schema and stable MFA_KEY. Build the QR asset before deployment. Super Admin sign-in still requires email, password and authenticator. Restaurant sign-in uses one factor, a time-based code. Never share owner sessions or QR secrets with staff.
+Deploy with the 001–007 schema and stable MFA_KEY. Build the QR asset before deployment. Super Admin sign-in still requires email, password and authenticator. Restaurant sign-in uses one factor, a time-based code. Never share owner sessions or QR secrets with staff.
 
 - New restaurant → Restaurants → Add restaurant. The owner scans the private QR and confirms a code within 10 minutes. Only then are the restaurant and account created.
 - Existing accounts without an authenticator must enroll before their next login. Super Admin → Restaurants → Set up owner authenticator. The owner can then use Staff → Set up authenticator for existing staff.
-- Owners can open any of their own four workspaces with one browser session. Use the admin workspace to manage dishes, prices, preparation times and visibility. Staff use their own link from Staff → Copy link and their own authenticator. A staff link identifies the account without granting access. Use separate browser profiles on shared devices.
+- Owners can open any of their own three workspaces with one browser session. Use the admin workspace to manage dishes, prices, preparation times and visibility. Staff use their own link from Staff → Copy link and their own authenticator. A staff link identifies the account without granting access. Use separate browser profiles on shared devices.
 - For a lost phone, verify the person's identity independently. Super Admin can replace an owner's key. Owners can replace staff keys. Enter a fresh code from your own authenticator. This immediately revokes the target's key and sessions. The account stays blocked until the replacement QR is verified. Restart recovery if the dialog closes or expires. Never send QR screenshots through public channels.
 - Wait for a new six-digit code after confirmation or sign-in. Replayed codes are rejected. Restaurant login allows five attempts per account per minute plus an IP limit.
 
 ## Workspace UI and table access
 
-The public restaurant route returns branding only. Use the table QR for customer ordering or the authenticated Menu panel for editing. No menu rows are removed. The same home layout applies to existing and new restaurants.
+The public restaurant route returns public website settings and branding. Use the table QR for customer ordering or the authenticated Menu panel for editing. No menu rows are removed. The same home layout applies to existing and new restaurants.
 
-The first successful order takes the table lock in PostgreSQL. A second browser cannot view an occupied table's menu or submit a competing order. The ordering browser retains its session on refresh. A cancelled final order or a settled bill releases the table. Partial payments keep it locked. No timeout or database migration is added.
+The first successful order takes the table lock in PostgreSQL. A second browser cannot view an occupied table's menu or submit a competing order. The ordering browser retains its session on refresh. A cancelled final order or a settled bill releases the table. Partial payments keep it locked. There is no timed release.
 
 Run `node scripts/ui-assets.js` after upgrading Lucide or the font packages. The generated assets and licenses are served locally from public/ui. The dining room hero is an original illustrative image shared across tenants.
+
+## Restaurant sites
+
+Apply db/007_restaurant_website.sql before deploying 4.7. Run npm run build to include both the QR generator and camera scanner. Each active or in-trial restaurant has its own /r/{slug} page. The Website tab lets an owner or restaurant admin publish a welcome message, story, opening hours, address, public phone, palette and cover. Only enter details intended for visitors. Camera scanning runs locally after permission and accepts only table links from the current website and restaurant.
+
+Team sign-in is at /r/{slug}/team. Admin includes POS & Billing. Kitchen and Waiter have dedicated workspaces. Old POS links redirect to the billing tab and legacy POS accounts keep their restricted role. The six-digit login submits when the required fields are complete. Setup and recovery still require explicit confirmation.
