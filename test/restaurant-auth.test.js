@@ -125,6 +125,14 @@ test("restaurant enrollment, one-code login, isolated menus, staff and owner rec
   assert.equal((await api("overview",null,home,first)).tables.length,0);
   const table=await api("tables",{label:"Garden 1"},home,first,201);
   const path="guest/"+table.qr_token;
+  // Simulate an accidentally privileged connection, just as on an owner login.
+  await db.exec("RESET ROLE");
+  const foreignDish=await api("menu",{name:"Masala dosa",price_paise:9900},other,second,201);
+  await api("tables",{label:"Other table"},other,second,201);
+  assert.equal((await api("tables",null,home,first))[1],undefined);
+  assert.equal((await api("inventory",null,home,first))[1],undefined);
+  assert.equal((await api("store/alpha")).menu.length,1);
+  assert.equal((await api("online-orders",null,other,second))[0],undefined);
   const tableLogo=await api("photos/logo",image,home,first);
   await api("website",{tagline:"Welcome to Alpha",theme:"Spice",ordering:"Paused"},home,first,200,"PATCH");
   await api(path+"?slug=bravo",null,other,"",404);
@@ -136,6 +144,9 @@ test("restaurant enrollment, one-code login, isolated menus, staff and owner rec
   assert.equal(g1.cover_id,cover.id);
   assert.equal(g1.logo_id,tableLogo.id);
   assert.equal(g1.menu[0].name,"Masala dosa");
+  assert.deepEqual(g1.menu.map(i=>i.id),[dish.id]);
+  await api(path+"/cart",{id:foreignDish.id},home,g1.cookie,409);
+  await db.exec("SET ROLE tf_runtime");
   const order=()=>({request_id:crypto.randomUUID(),items:[{id:dish.id,qty:1}]});
   const reserve=guest=>api(path+"/cart",{id:dish.id},home,guest);
   await reserve(g1.cookie);
