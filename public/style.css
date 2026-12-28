@@ -363,3 +363,21 @@ dialog.table-qr{text-align:center;overflow-wrap:anywhere}
 .table-qr canvas{display:block;width:min(100%,260px);height:auto;margin:auto}
 .table-qr h3{margin:14px 0 0}
 @media print{.table-qr button{display:none}}
+
+.dine-site:has(.dine-dock){padding-bottom:100px}
+.dine-dock{position:fixed;z-index:10;bottom:calc(16px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(92%,430px)}
+.dine-dock button,.dine-dialog>button{width:100%;margin:0;border-radius:14px;min-height:48px;font-size:16px}
+.dine-dock button,.dine-dialog .dine-action{background:var(--tone);color:#fff;box-shadow:0 6px 24px #0c261e35}
+.dine-dialog{margin:auto;width:min(92%,460px);max-height:88dvh;overscroll-behavior:contain;color:var(--tone);padding:24px}
+.dine-dialog>small{display:block;margin-bottom:8px}
+.dine-dialog h2{font:560 31px/1.15 Fraunces,Georgia,serif;margin:0 0 16px}
+.dine-dialog p{font-size:14px;margin:12px 0}
+.dine-dialog input{margin:4px 0 14px;font-size:16px}
+.dine-dialog>button.quiet{margin-top:10px}
+.dine-dialog [role=alert]{color:#a03327}
+.dine-dialog .item>strong{white-space:nowrap}
+body:has(.dine-dialog[open]){overflow:hidden}
+@media(prefers-reduced-motion:no-preference){
+ .dine-dialog[open],.dine-dialog h2{animation:dine-in .22s ease-out}
+ @keyframes dine-in{from{opacity:0;transform:translateY(13px) scale(.97)}to{opacity:1;transform:none}}
+}
