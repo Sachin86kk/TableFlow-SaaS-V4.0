@@ -7,7 +7,7 @@ const orderList=(sql,sid)=>sql`SELECT o.id,o.parent_id,o.session_id,o.source,o.s
 const guestCookie=(table,t)=>"__Host-tf_guest_"+table+"="+t+"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=2592000";
 export async function guestOperations({sql,r,p,m,json,fail,readBody,limit,uuid,digest,randomToken,env,ctx,publish}){
 const match=p.match(/^\/api\/guest\/([a-f0-9]{64})(?:\/(order|cancel|call|offer|reset))?$/);if(!match)fail(404,"Table not found");const [,qr,action]=match;
-const [d]=await sql`SELECT q.restaurant_id,q.table_id,r.name,r.state,r.trial_until,r.paid_until,r.tax_bps FROM tf.qr_directory q JOIN tf.restaurants r ON r.id=q.restaurant_id WHERE q.token=${qr}`;
+const [d]=await sql`SELECT q.restaurant_id,q.table_id,r.name,r.logo_id,r.state,r.trial_until,r.paid_until,r.tax_bps FROM tf.qr_directory q JOIN tf.restaurants r ON r.id=q.restaurant_id WHERE q.token=${qr}`;
 if(!d)fail(404,"Table not found");if(d.state==="SUSPENDED"||(d.state==="TRIAL"&&new Date(d.trial_until)<=new Date())||(d.state==="ACTIVE"&&d.paid_until&&new Date(d.paid_until)<=new Date()))fail(403,"Restaurant unavailable");
 const tx=async query=>(await sql.transaction([sql`SELECT set_config('tf.tenant',${d.restaurant_id},true)`,query]))[1];
 const cookies=(r.headers.get("Cookie")||"").split(/;\s*/);
@@ -15,16 +15,26 @@ const readToken=name=>cookies.find(c=>c.startsWith(name+"="))?.slice(name.length
 let token=readToken("__Host-tf_guest_"+d.table_id)??readToken("__Host-tf_guest");
 if(!/^[a-f0-9]{64}$/.test(token||""))token=null;
 const newToken=!token;if(!token)token=randomToken();const h=await digest(token);
-const [s]=await tx(sql`SELECT id,status FROM tf.dining_sessions WHERE table_id=${d.table_id} AND guest_hash=${h} AND (status='OPEN' OR closed_at>now()-interval '30 days')`);
-if(!s && (m==="GET"||m==="POST")){
-  const [occupied]=await tx(sql`SELECT 1 FROM tf.dining_sessions WHERE table_id=${d.table_id} AND status='OPEN'`);
-  if(occupied)fail(423,"This table is already booked by another guest");
+const sessionQuery=sql`SELECT t.label,s.id,s.status,EXISTS(SELECT 1 FROM tf.dining_sessions x WHERE x.table_id=t.id AND x.status='OPEN') busy
+ FROM tf.dining_tables t LEFT JOIN tf.dining_sessions s ON s.table_id=t.id AND s.guest_hash=${h}
+ AND (s.status='OPEN' OR s.closed_at>now()-interval '30 days') WHERE t.id=${d.table_id}`;
+if(m==="GET"&&!action){
+ const [,[table],dishes,offers]=await sql.transaction([
+  sql`SELECT set_config('tf.tenant',${d.restaurant_id},true)`,sessionQuery,
+  sql`SELECT id,name,price_paise,stock,prep_minutes,photo_id FROM tf.menu WHERE available AND (stock IS NULL OR stock>0) ORDER BY name LIMIT 500`,
+  sql`SELECT id,name,bps,min_paise FROM tf.offers WHERE active AND code='' ORDER BY name LIMIT 100`
+ ]);
+ if(!table)fail(404,"Table not found");
+ if(table.busy&&!table.id)fail(423,"This table is already booked by another guest");
+ const [orders,bill,[offer]]=table.id?await Promise.all([tx(orderList(sql,table.id)),receipt(sql,tx,table.id),
+  tx(sql`SELECT name,code,bps,min_paise FROM tf.selections WHERE session_id=${table.id}`)]):[[],null,[]];
+ const menu=!table.id||table.status==="OPEN"&&!bill?dishes:[];
+ return json({restaurant:d.name,restaurant_id:d.restaurant_id,logo_id:d.logo_id,table:table.label,status:table.status||"NEW",tax_bps:d.tax_bps,orders,menu,offers,offer:offer||null,bill},200,newToken?{"Set-Cookie":guestCookie(d.table_id,token)}:{});
 }
-if(m==="GET"&&!action){const [table]=await tx(sql`SELECT label FROM tf.dining_tables WHERE id=${d.table_id}`);if(!table)fail(404,"Table not found");const orders=s?await tx(orderList(sql,s.id)):[],bill=s?await receipt(sql,tx,s.id):null;
-const [offer]=s?await tx(sql`SELECT name,code,bps,min_paise FROM tf.selections WHERE session_id=${s.id}`):[];
-const menu=!s||s.status==="OPEN"&&!bill?await tx(sql`SELECT id,name,price_paise,stock,prep_minutes FROM tf.menu WHERE available AND (stock IS NULL OR stock>0) ORDER BY name LIMIT 500`):[];
-const offers=await tx(sql`SELECT id,name,bps,min_paise FROM tf.offers WHERE active AND code='' ORDER BY name LIMIT 100`);
-return json({restaurant:d.name,table:table.label,status:s?.status||"NEW",tax_bps:d.tax_bps,orders,menu,offers,offer:offer||null,bill},200,newToken?{"Set-Cookie":guestCookie(d.table_id,token)}:{})}
+const [table]=await tx(sessionQuery);
+if(!table)fail(404,"Table not found");
+const s=table.id?table:null;
+if(!s&&table.busy)fail(423,"This table is already booked by another guest");
 if(m!=="POST")fail(405,"Method not allowed");await limit(sql,r,"guest-"+qr.slice(0,16),120);if(action==="reset"){if(s?.status==="OPEN")fail(409,"Current dining session is open");return json({ok:true},200,{"Set-Cookie":guestCookie(d.table_id,randomToken())})}if(newToken)fail(403,"Open the menu first");const b=await readBody(r);
 if(action==="order"){if(!uuid(b.request_id))fail(400,"Invalid request ID");const items=checkItems(b.items,uuid,fail);const [row]=await tx(sql`SELECT tf.place_order(${d.table_id},${h},NULL,${b.request_id},${JSON.stringify(items)}::jsonb,'CUSTOMER') id`);ctx?.waitUntil(publish(env,d.restaurant_id));return json(row,201)}
 if(!s)fail(403,"Place an order first");
@@ -32,6 +42,21 @@ if(action==="cancel"){if(!uuid(b.id))fail(400,"Invalid order");await tx(sql`SELE
 if(action==="offer"){if(b.id!=null&&!uuid(b.id))fail(400,"Invalid offer");const code=str(b.code,40).toUpperCase();await tx(sql`SELECT tf.select_offer(${d.table_id},${h},${code},${b.id||null})`);ctx?.waitUntil(publish(env,d.restaurant_id));return json({ok:true})}
 if(action==="call"){if(!["WAITER","BILL"].includes(b.kind))fail(400,"Invalid call");if(s.status!=="OPEN")fail(409,"Session closed");await tx(sql`INSERT INTO tf.calls(restaurant_id,session_id,kind) SELECT tf.tenant(),id,${b.kind} FROM tf.dining_sessions WHERE id=${s.id} AND status='OPEN' ON CONFLICT DO NOTHING`);ctx?.waitUntil(publish(env,d.restaurant_id));return json({ok:true})}fail(404,"Not found")}
 export async function operations({sql,r,p,m,a,json,fail,readBody,uuid,tenantQuery}){const tx=q=>tenantQuery(sql,a,q);const permit=v=>{if(!v)fail(403,"Access denied")};const idCheck=id=>{if(!uuid(id))fail(400,"Invalid identifier")};
+if(p==="/api/overview"&&m==="GET"){
+  permit(admin(a));
+  const [,tables,[stats]]=await sql.transaction([
+    sql`SELECT set_config('tf.tenant',${a.restaurant_id},true)`,
+    sql`SELECT t.label,s.id session_id,coalesce(sum(o.total_paise) FILTER(WHERE o.status<>'CANCELLED'),0) subtotal
+      FROM tf.dining_tables t LEFT JOIN tf.dining_sessions s ON s.table_id=t.id AND s.status='OPEN'
+      LEFT JOIN tf.orders o ON o.session_id=s.id GROUP BY t.id,t.label,s.id ORDER BY t.label`,
+    sql`SELECT (SELECT count(*) FROM tf.calls WHERE status='OPEN') calls,
+      (SELECT count(*) FROM tf.menu WHERE stock<=5) low,
+      (SELECT count(*) FROM tf.orders o JOIN tf.dining_sessions d ON d.id=o.session_id
+       WHERE d.status='OPEN' AND o.status NOT IN ('CANCELLED','SERVED')) active,
+      (SELECT count(*) FROM tf.web_orders WHERE status NOT IN ('CANCELLED','COMPLETED')) online`
+  ]);
+  return json({tables,stats});
+}
 if(p==="/api/tables"&&m==="GET"){permit(wait(a));return json(await tx(sql`SELECT t.id,t.label,t.qr_token,s.id session_id,i.id invoice_id,coalesce((SELECT sum(total_paise) FROM tf.orders o WHERE o.session_id=s.id AND o.status<>'CANCELLED'),0) subtotal,coalesce((SELECT sum(amount) FROM tf.payments p WHERE p.invoice_id=i.id),0) paid,i.total FROM tf.dining_tables t LEFT JOIN tf.dining_sessions s ON s.restaurant_id=t.restaurant_id AND s.table_id=t.id AND s.status='OPEN' LEFT JOIN tf.invoices i ON i.restaurant_id=s.restaurant_id AND i.session_id=s.id ORDER BY t.label LIMIT 200`))}
 if(p==="/api/tables"&&m==="POST"){permit(admin(a));const b=await readBody(r),label=str(b.label,60);if(!label)fail(400,"Table name required");const qr=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,"0")).join("");const [row]=await tx(sql`SELECT tf.create_table(${crypto.randomUUID()},${label},${qr}) id`);return json({...row,qr_token:qr},201)}
 if(p==="/api/orders"&&m==="GET")return json(await tx(orderList(sql,null)));
@@ -48,7 +73,11 @@ if(p==="/api/offers"&&["POST","PATCH"].includes(m)){permit(admin(a));const b=awa
 if(p==="/api/bill"&&m==="GET"){permit(pos(a));const sid=new URL(r.url).searchParams.get("session");idCheck(sid);const b=await receipt(sql,tx,sid);if(b)return json(b);const [q]=await tx(sql`SELECT s.id,s.table_id,coalesce((SELECT sum(total_paise) FROM tf.orders WHERE session_id=s.id AND status<>'CANCELLED'),0) subtotal,d.name offer_name,d.code voucher_code,d.bps,d.min_paise,r.tax_bps FROM tf.dining_sessions s JOIN tf.restaurants r ON r.id=s.restaurant_id LEFT JOIN tf.selections d ON d.restaurant_id=s.restaurant_id AND d.session_id=s.id WHERE s.id=${sid}`);if(!q)fail(404,"Session not found");return json({...q,preview:true})}
 if(p==="/api/bill"&&m==="POST"){permit(pos(a));const b=await readBody(r);idCheck(b.table_id);idCheck(b.session_id);if(!integer(b.extra_bps,0,9999)||!integer(b.expected_subtotal,0,1000000000000))fail(400,"Invalid invoice");const [row]=await tx(sql`SELECT tf.bill(${b.table_id},${b.session_id},${b.extra_bps},${b.expected_subtotal}) id`);return json(row,201)}
 if(p==="/api/payments"&&m==="POST"){permit(pos(a));const b=await readBody(r);idCheck(b.invoice_id);idCheck(b.request_id);if(!integer(b.amount,1,1000000000000)||!["CASH","UPI","CARD"].includes(b.method)||b.confirmed!==true)fail(400,"Confirm received payment");const [row]=await tx(sql`SELECT tf.collect(${b.invoice_id},${b.request_id},${b.amount},${b.method},${str(b.reference,120)},${a.id}) result`);return json(row.result)}
-if(p==="/api/report"&&m==="GET"){permit(admin(a));const day=new URL(r.url).searchParams.get("date");if(!/^\d{4}-\d{2}-\d{2}$/.test(day||"")||!Number.isFinite(Date.parse(day)))fail(400,"Invalid date");const [summary]=await tx(sql`SELECT (SELECT count(*) FROM tf.orders WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date=${day}::date) orders,(SELECT coalesce(sum(total_paise),0) FROM tf.orders WHERE status<>'CANCELLED' AND (created_at AT TIME ZONE 'Asia/Kolkata')::date=${day}::date) order_value,(SELECT coalesce(sum(amount),0) FROM tf.payments WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date=${day}::date) collected`);const payments=await tx(sql`SELECT method,sum(amount) amount,count(*) count FROM tf.payments WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date=${day}::date GROUP BY method`);const orders=await tx(sql`SELECT o.id,o.parent_id,o.status,o.total_paise,o.created_at,t.label FROM tf.orders o JOIN tf.dining_sessions s ON s.restaurant_id=o.restaurant_id AND s.id=o.session_id JOIN tf.dining_tables t ON t.restaurant_id=s.restaurant_id AND t.id=s.table_id WHERE (o.created_at AT TIME ZONE 'Asia/Kolkata')::date=${day}::date ORDER BY o.created_at LIMIT 1000`);return json({date:day,...summary,payments,orders,truncated:orders.length===1000})}
+if(p==="/api/report"&&m==="GET"){permit(admin(a));const day=new URL(r.url).searchParams.get("date");if(!/^\d{4}-\d{2}-\d{2}$/.test(day||"")||!Number.isFinite(Date.parse(day)))fail(400,"Invalid date");const [summary]=await tx(sql`SELECT (SELECT count(*) FROM tf.orders WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date=${day}::date) orders,(SELECT coalesce(sum(total_paise),0) FROM tf.orders WHERE status<>'CANCELLED' AND (created_at AT TIME ZONE 'Asia/Kolkata')::date=${day}::date) order_value,(SELECT coalesce(sum(amount),0) FROM tf.payments WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date=${day}::date) collected,
+ (SELECT coalesce(sum(total),0) FROM tf.web_orders WHERE (completed_at AT TIME ZONE 'Asia/Kolkata')::date=${day}::date) online_collected,
+ (SELECT coalesce(sum(total),0) FROM tf.web_orders WHERE status<>'CANCELLED' AND (created_at AT TIME ZONE 'Asia/Kolkata')::date=${day}::date) online_value`);const payments=await tx(sql`SELECT method,sum(amount) amount,count(*) count FROM tf.payments WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date=${day}::date GROUP BY method`);const orders=await tx(sql`SELECT o.id,o.parent_id,o.status,o.total_paise,o.created_at,t.label FROM tf.orders o JOIN tf.dining_sessions s ON s.restaurant_id=o.restaurant_id AND s.id=o.session_id JOIN tf.dining_tables t ON t.restaurant_id=s.restaurant_id AND t.id=s.table_id WHERE (o.created_at AT TIME ZONE 'Asia/Kolkata')::date=${day}::date
+ UNION ALL SELECT id,NULL::uuid,status,total,created_at,fulfillment FROM tf.web_orders
+ WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date=${day}::date ORDER BY created_at LIMIT 1000`);return json({date:day,...summary,payments,orders,truncated:orders.length===1000})}
 if(p==="/api/staff"&&m==="GET"){permit(a.role==="OWNER");return json(await sql`SELECT id,email,role,active,(mfa_cipher IS NOT NULL) enrolled FROM tf.accounts WHERE restaurant_id=${a.restaurant_id} ORDER BY email LIMIT 200`)}
 if(p==="/api/staff"&&m==="PATCH"){permit(a.role==="OWNER");const b=await readBody(r);idCheck(b.id);if(typeof b.active!=="boolean")fail(400,"Invalid status");const [rows]=await sql.transaction([sql`UPDATE tf.accounts SET active=${b.active} WHERE restaurant_id=${a.restaurant_id} AND id=${b.id} AND role<>'OWNER' RETURNING id`,sql`DELETE FROM tf.sessions WHERE account_id IN (SELECT id FROM tf.accounts WHERE restaurant_id=${a.restaurant_id} AND id=${b.id} AND role<>'OWNER' AND NOT active)`]);if(!rows.length)fail(404,"Staff not found");return json({ok:true})}
 return null}
