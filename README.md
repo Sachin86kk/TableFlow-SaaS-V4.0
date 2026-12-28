@@ -3,7 +3,7 @@
 Cloudflare Workers + Neon PostgreSQL. Separate repository; no changes to V3.14. Implemented: platform-managed restaurant registration, 15-day trial, owner/staff login, role checks, tenant-scoped menu with PostgreSQL RLS, staff provisioning, platform restaurant listing and manual suspension/activation API, basic web workspace. This is not production-ready.
 
 ## Setup
-1. Create a NEW Neon project (do not use the V3 database). Create the tf_runtime role and run db/001 through db/009 in order as migration owner. Apply only missing migrations on existing databases. Create a separate runtime login role without ownership, superuser or BYPASSRLS and apply the documented grants. Confirm RLS using that role.
+1. Create a NEW Neon project (do not use the V3 database). Create the tf_runtime role and run db/001 through db/010 in order as migration owner. Apply only missing migrations on existing databases. Create a separate runtime login role without ownership, superuser or BYPASSRLS and apply the documented grants. Confirm RLS using that role.
 2. npm install; set DATABASE_URL in .dev.vars for local HTTPS testing, or use Cloudflare Worker secret DATABASE_URL. Never commit secrets. npm test and npm run check.
 3. Cloudflare dashboard > Workers & Pages > Create > import this GitHub repo; deploy command npm run deploy. No paid service required by the configuration. Set DATABASE_URL secret before enabling access. The deployment is not performed by committing this code.
 4. Configure Worker secrets DATABASE_URL (tf_runtime), MFA_KEY (stable, 64 random hex characters). Restaurant login uses only Google Authenticator. Keep MFA_KEY stable. Keep real values out of Git.
@@ -60,3 +60,15 @@ In Admin → Tables, use Open table website or Print QR. Existing printed links 
 ### Dine-in cart (4.10)
 
 Apply db/009_table_cart.sql once before deploying. The first dish reserves the table for the guest cookie. Each cart quantity change renews the 10-minute hold. Removing the last dish releases it. Review the order in the same page, then confirm with Place order. Checkout atomically replaces the cart hold with the existing dining session lock, which has no cart timeout. Payment or cancellation of the last active order releases that session. Online pickup and delivery use a separate cart.
+
+### Restaurant operations (4.11)
+
+Apply db/010_service.sql once in a transaction after 009, before deploying the Worker. The V4 Neon project already has this migration. Use a dedicated tf_runtime connection. The Worker scopes tenant data explicitly even when an owner connection bypasses row policies.
+
+- Admin → Tables & QR → Manage table allows editing the name, section and seats, replacing a QR, disabling and enabling, or deleting a table. Deletion archives it, removes it from capacity counts and retires the QR. History and invoice links are preserved. Active carts and dining sessions block changes.
+- Inventory includes ingredients, suppliers on purchases, recipe quantities, low stock and seven-day average dine-in demand. Recipes use the selected ingredient unit. Setting a recipe line to zero removes it. Recipe consumption and tracked dish stock are both enforced. Cancellations restore the original quantities.
+- Orders groups tickets by the main order day in India. Kitchen can start and finish dishes individually. Waiters can add menu items or enter an off-menu extra with pricing deferred until before billing.
+- POS supports bill history, fixed or capped discounts, and explicit release. Override requires confirmation and a reason. It closes the table, retains the unpaid invoice, cancels pending-price extras and keeps active food in the pickup queue. Payment is recorded separately. The daily report can be printed to PDF in the browser.
+- Guests can claim a point per ₹100 of paid net dining subtotal once per bill. Keep the generated loyalty code private.
+
+This is a port of workflows from the java-v3 branch into the existing Worker. The V4 login, role model, cart lock, appearance and online ordering remain in place. No V3 database records or login credentials are imported.
