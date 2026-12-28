@@ -36,7 +36,7 @@ test("restaurant enrollment, one-code login, isolated menus, staff and owner rec
   const origin="https://example.org",hq="/super-admin",cookie="__Host-tf_session="+adminToken;
   async function api(path,body,portal=hq,session=cookie,status=200,method=body?"POST":"GET"){
     const req=new Request(origin+"/api/"+path,{method,headers:{"Content-Type":"application/json",Origin:origin,Cookie:session,"X-TableFlow-Portal":portal},body:body?JSON.stringify(body):undefined});
-    const res=await worker.fetch(req,env,{});
+    const res=await worker.fetch(req,env,{waitUntil(){}});
     const data=await res.json();
     assert.equal(res.status,status,path+" "+JSON.stringify(data.error));
     return {...data,cookie:res.headers.get("Set-Cookie")?.split(";")[0]};
@@ -68,8 +68,29 @@ test("restaurant enrollment, one-code login, isolated menus, staff and owner rec
   const dish=await api("menu",{name:"Dosa",price_paise:10000},home,first,201);
   await api("menu",{id:dish.id,name:"Masala dosa",price_paise:12000,prep_minutes:12},home,first,200,"PATCH");
   await api("menu",{id:dish.id,available:false},other,second,404,"PATCH");
-  assert.equal((await api("public/restaurant?slug=alpha")).menu[0].name,"Masala dosa");
-  assert.equal((await api("public/restaurant?slug=bravo")).menu.length,0);
+  assert.equal((await api("public/restaurant?slug=alpha")).menu,undefined);
+  assert.equal((await api("menu",null,home,first))[0].name,"Masala dosa");
+  assert.equal((await api("menu",null,other,second))[0],undefined);
+  const table=await api("tables",{label:"Garden 1"},home,first,201);
+  const path="guest/"+table.qr_token;
+  const g1=await api(path,null,home,""),g2=await api(path,null,home,"");
+  assert.equal(g1.menu[0].name,"Masala dosa");
+  const order=()=>({request_id:crypto.randomUUID(),items:[{id:dish.id,qty:1}]});
+  const ticket=await api(path+"/order",order(),home,g1.cookie,201);
+  await api(path,null,home,g2.cookie,423);
+  await api(path+"/order",order(),home,g2.cookie,423);
+  assert.equal((await api(path,null,home,g1.cookie)).orders.length,1);
+  await api(path+"/cancel",{id:ticket.id},home,g1.cookie);
+  const dining=await api(path+"/order",order(),home,g2.cookie,201);
+  for(const [expected,next] of [["RECEIVED","PREPARING"],["PREPARING","READY"],["READY","SERVED"]])
+    await api("orders",{id:dining.id,expected,next},home,first,200,"PATCH");
+  const session_id=(await api("tables",null,home,first))[0].session_id;
+  const bill=await api("bill",{table_id:table.id,session_id,expected_subtotal:12000,extra_bps:0},home,first,201);
+  const pay=()=>api("payments",{request_id:crypto.randomUUID(),invoice_id:bill.id,confirmed:true,amount:6000,method:"CASH"},home,first);
+  await pay();
+  await api(path,null,home,"",423);
+  await pay();
+  assert.equal((await api(path,null,home,"")).status,"NEW");
   const staff=await enroll({email:"cook@example.org",role:"KITCHEN"},home,first);
   await login(staff.key,home,staff.account,401);
   const cook=(await login(staff.key,kitchen,staff.account)).cookie;

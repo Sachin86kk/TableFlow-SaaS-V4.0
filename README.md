@@ -29,3 +29,11 @@ Deploy with the existing 001–006 schema and stable MFA_KEY. Build the QR asset
 - Owners can open any of their own four workspaces with one browser session. Use the admin workspace to manage dishes, prices, preparation times and visibility. Staff use their own link from Staff → Copy link and their own authenticator. A staff link identifies the account without granting access. Use separate browser profiles on shared devices.
 - For a lost phone, verify the person's identity independently. Super Admin can replace an owner's key. Owners can replace staff keys. Enter a fresh code from your own authenticator. This immediately revokes the target's key and sessions. The account stays blocked until the replacement QR is verified. Restart recovery if the dialog closes or expires. Never send QR screenshots through public channels.
 - Wait for a new six-digit code after confirmation or sign-in. Replayed codes are rejected. Restaurant login allows five attempts per account per minute plus an IP limit.
+
+## Workspace UI and table access
+
+The public restaurant route returns branding only. Use the table QR for customer ordering or the authenticated Menu panel for editing. No menu rows are removed. The same home layout applies to existing and new restaurants.
+
+The first successful order takes the table lock in PostgreSQL. A second browser cannot view an occupied table's menu or submit a competing order. The ordering browser retains its session on refresh. A cancelled final order or a settled bill releases the table. Partial payments keep it locked. No timeout or database migration is added.
+
+Run `node scripts/ui-assets.js` after upgrading Lucide or the font packages. The generated assets and licenses are served locally from public/ui. The dining room hero is an original illustrative image shared across tenants.
