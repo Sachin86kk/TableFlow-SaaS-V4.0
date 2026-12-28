@@ -9,7 +9,10 @@
     "directory": "./public",
     "binding": "ASSETS",
     "run_worker_first": [
-      "/api/*"
+      "/api/*",
+      "/super-admin",
+      "/super-admin/*",
+      "/r/*"
     ]
   },
   "observability": {
